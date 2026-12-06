@@ -2,6 +2,16 @@
 
 Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] 2026 12 06
+
+### Added
+
+* `ConversationGuard` implementing `Crescendo` multi turn EWMA escalation detection (`arXiv:2404.01833`) and `Many Shot` in context conditioning limits.
+* `build_struq_envelope` implementing `StruQ` structured query channel isolation (`arXiv:2402.06363`) and `Instruction Hierarchy` delimiter scrubbing (`arXiv:2404.13208`).
+* `CascadeClassifierGuard` (`arXiv:2501.18837` fast to deep judge routing) and `verify_self_consistency` (`SelfCheckGPT` `arXiv:2303.08896` stochastic consistency).
+* `MCPRegistryScanner` inspecting Model Context Protocol tool descriptors for covert exfiltration directives and `SHA 256` schema rug pulls.
+* [docs/research_papers.md](docs/research_papers.md) annotated scientific literature review covering 21 arXiv papers and `docs/assets/research_papers_timeline.svg`.
+
 ## [1.0.0] 2026 12 06
 
 ### Added

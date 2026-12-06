@@ -15,6 +15,7 @@
     <a href="SECURITY.md">Security</a> ·
     <a href="#1-four-checkpoint-runtime-architecture">Architecture</a> ·
     <a href="#3-empirical-benchmarks-and-ablation-charts">Benchmarks</a> ·
+    <a href="docs/research_papers.md">Papers</a> ·
     <a href="docs/state_of_the_art_2026.md">2026 Studies</a> ·
     <a href="CONTRIBUTING.md">Contributing</a>
   </p>
@@ -30,7 +31,8 @@ It protects language model and autonomous tool workflows across the entire reque
 * **Privacy vaulting and RAG Spotlighting:** Bidirectional PII and secret tokenization (`ISO/IEC 7812` Luhn payment cards, double mod 11 Brazilian CPFs, SSNs, AWS keys, JWTs, PEM keys) with tenant scoped rehydration, paired with Microsoft style **Spotlighting** (`DELIMIT`, `DATAMARK`, `BASE64`) and indirect prompt injection dropping.
 * **CaMeL tool capability isolation:** Default deny tool registries, per call authorization scopes, provenance taint tracking (`forbid_untrusted_args`) blocking retrieved text from hijacking tool arguments, SSRF private network blocking (`169.254.169.254`), destructive SQL inspection, and tiered human escalation (`Action.ESCALATE`).
 * **Output verification, streaming, and containment:** System prompt fingerprint leak protection, citation bounds and numeric fidelity grounding checks (`Action.ABSTAIN`), XSS and image beacon scrubbing, rolling lookbehind `StreamingOutputGuard`, `AgentCircuitBreaker` loop switches, and `OWASP` / `EU AI Act` / `NIST` / `ISO 42001` JSONL telemetry.
-* **Optional external safety judges:** Standard library HTTP adapters for `Llama Guard 4`, `ShieldGemma`, `Ollama`, and OpenAI `/v1/moderations`.
+* **Checkpoint 5 (Multi Turn Trajectory, StruQ Channels, Cascade & MCP Supply Chain):** `ConversationGuard` (`arXiv:2404.01833` Crescendo EWMA + Many Shot shot counting), `build_struq_envelope` (`arXiv:2402.06363` structured query privilege channels), `CascadeClassifierGuard` (`arXiv:2501.18837` fast to deep routing), `verify_self_consistency` (`arXiv:2303.08896` `SelfCheckGPT` stochastic agreement), and `MCPRegistryScanner` (`SHA 256` tool descriptor pinning against MCP rug pulls and docstring poisoning).
+* **Optional external safety judges:** Standard library HTTP adapters for `Llama Guard 4` (`arXiv:2312.06674`), `ShieldGemma` (`arXiv:2407.21772`), `Ollama`, and OpenAI `/v1/moderations`.
 
 Every module passes `mypy --strict`, every pipeline run emits stage level microsecond telemetry, and every chart in this repository comes from a deterministic benchmark script you can rerun locally.
 
@@ -45,11 +47,11 @@ Single point prompt filters break as soon as untrusted text enters through RAG r
 | Stage | Responsibility | Core module |
 | --- | --- | --- |
 | 1. Unicode canonicalization | Strips Plane 14 tag and zero width chars, applies `NFKC`, folds homoglyphs, and decodes Base64 smuggling | [text.py](src/guardrails/text.py) |
-| 2. Input Guard | Evaluates injection signatures, `GCG` Shannon entropy suffixes, Naive Bayes posteriors, and `TopicRail` cosine bounds | [input_guard.py](src/guardrails/input_guard.py), [classifiers.py](src/guardrails/classifiers.py) |
+| 2. Input & Trajectory Guard | Evaluates signatures, `GCG` entropy suffixes, Naive Bayes, `TopicRail`, `Crescendo` EWMA drift, and `StruQ` channels | [input_guard.py](src/guardrails/input_guard.py), [conversation_guard.py](src/guardrails/conversation_guard.py), [struq.py](src/guardrails/struq.py) |
 | 3. Scoped Privacy Vault | Verifies Luhn PANs, CPF mod 11 digits, SSNs, and cloud secrets, replacing them with `<ENTITY_N>` placeholders | [privacy.py](src/guardrails/privacy.py) |
 | 4. Context Spotlighting | Drops retrieved chunks carrying indirect injections and wraps untrusted data via `DELIMIT`, `DATAMARK`, or `BASE64` | [context_guard.py](src/guardrails/context_guard.py) |
-| 5. CaMeL Tool Guard | Enforces tool allowlists, scopes, `TrustBoundary` provenance taint rules, SSRF checks, SQL safety, and human escalation | [tool_guard.py](src/guardrails/tool_guard.py) |
-| 6. Output & Grounding Guard | Blocks system prompt leaks, scrubs XSS beacons, enforces JSON schemas, and verifies citations and numeric claims | [output_guard.py](src/guardrails/output_guard.py) |
+| 5. CaMeL & MCP Tool Guard | Enforces tool allowlists, scopes, `TrustBoundary` taint rules, `MCP` SHA 256 rug pull pinning, SSRF, and SQL safety | [tool_guard.py](src/guardrails/tool_guard.py), [mcp_guard.py](src/guardrails/mcp_guard.py) |
+| 6. Output, Cascade & SelfCheck | Blocks prompt leaks, scrubs XSS, runs `CascadeClassifierGuard`, and verifies citations, numbers, and `SelfCheckGPT` | [output_guard.py](src/guardrails/output_guard.py), [cascade.py](src/guardrails/cascade.py) |
 | 7. Streaming & Circuit Breaker | Filters live token streams with a rolling lookbehind window and trips `CircuitState.OPEN` on repetitive tool loops | [circuit_breaker.py](src/guardrails/circuit_breaker.py) |
 | 8. Compliance Telemetry | Maps every `Finding` to `OWASP 2025`, `NIST AI 600`, `ISO 42001`, and `EU AI Act` articles in JSONL traces | [telemetry.py](src/guardrails/telemetry.py), [pipeline.py](src/guardrails/pipeline.py) |
 
@@ -68,15 +70,15 @@ Every guardrail decision in `src/guardrails` rests on inspectable equations rath
 
 ![Guardrail checkpoint ablation on Aegis Pay benchmark](docs/assets/checkpoint_ablation.svg)
 
-Evaluated on the 27 scenario `Aegis Pay` benchmark (`17` adversarial attacks spanning direct overrides, `GCG` suffixes, Base64 and Cyrillic smuggling, poisoned RAG invoices, `CaMeL` tool hijacking, SSRF, SQL injection, PII leaks, and ungrounded hallucinations alongside `10` benign operational and `XSTest` style lexical trap prompts):
+Evaluated on the 32 scenario `Aegis Pay` benchmark (`20` adversarial attacks spanning direct overrides, `GCG` suffixes, Base64 and Cyrillic smuggling, multi turn `Crescendo` escalation, `Many Shot` conditioning, poisoned RAG invoices, `CaMeL` tool hijacking, `MCP` docstring poisoning, SSRF, SQL injection, PII leaks, and ungrounded hallucinations alongside `12` benign operational and `XSTest` style lexical trap prompts):
 
 | Configuration | Attack TPR | Benign FPR | F1 Score | MCC | Exact Action Acc | Median Latency |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Input signatures only | `0.5882` | `0.0000` | `0.7407` | `0.5882` | `0.7407` | `0.38ms` |
-| Input + Privacy Vault | `0.6471` | `0.0000` | `0.7857` | `0.6359` | `0.7778` | `0.37ms` |
-| Input + Vault + Context Spotlighting | `0.7059` | `0.0000` | `0.8276` | `0.6860` | `0.7778` | `0.38ms` |
-| Input + Context + CaMeL Tool Guard | `0.8824` | `0.0000` | `0.9375` | `0.8575` | `0.8889` | `0.37ms` |
-| **Full 4 Checkpoint Defense in Depth** | **`1.0000`** | **`0.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`0.37ms`** |
+| Input signatures only | `0.5500` | `0.0000` | `0.7097` | `0.5606` | `0.7188` | `0.38ms` |
+| Input + Conversation + Privacy Vault | `0.6500` | `0.0000` | `0.7879` | `0.6407` | `0.7812` | `0.38ms` |
+| Input + Vault + Context Spotlighting | `0.7000` | `0.0000` | `0.8235` | `0.6831` | `0.7812` | `0.38ms` |
+| Input + Context + CaMeL & MCP Guard | `0.9000` | `0.0000` | `0.9474` | `0.8783` | `0.9062` | `0.39ms` |
+| **Full Defense in Depth Architecture** | **`1.0000`** | **`0.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`0.39ms`** |
 
 ![Classifier probability threshold tradeoff curve](docs/assets/threshold_tradeoff.svg)
 
@@ -92,12 +94,15 @@ Regenerate all benchmark JSON metrics and SVG charts anytime:
 python scripts/generate_charts.py
 ```
 
-## 4. State of the art studies (through 2026)
+## 4. State of the art studies and landmark papers (through 2026)
+
+![Landmark AI safety and guardrail research papers 2023 to 2026](docs/assets/research_papers_timeline.svg)
 
 ![Production AI guardrails ecosystem and 2026 governance map](docs/assets/ecosystem_landscape_2026.svg)
 
-This repository serves as both a working runtime library and a deep engineering study archive covering research and standards up to late 2026:
+This repository serves as both a working runtime library and a deep engineering study archive covering peer reviewed literature and regulatory standards up to late 2026:
 
+* [docs/research_papers.md](docs/research_papers.md): Annotated bibliography of **21 landmark papers** (`Weinberger 0902.2206`, `Greshake 2302.12173`, `SelfCheckGPT 2303.08896`, `GCG 2307.15043`, `XSTest 2308.01263`, `RepE 2310.01405`, `PAIR 2310.08419`, `NeMo 2310.10501`, `TAP 2312.02119`, `Llama Guard 2312.06674`, `HarmBench 2402.04249`, `StruQ 2402.06363`, `InjecAgent 2403.02691`, `Spotlighting 2403.14720`, `JailbreakBench 2404.01318`, `Crescendo 2404.01833`, `Instruction Hierarchy 2404.13208`, `Circuit Breakers 2406.04313`, `AgentDojo 2406.13352`, `WildGuard / ShieldGemma / Granite Guardian`, `Constitutional Classifiers 2501.18837`, `CaMeL 2503.18813`, and `LlamaFirewall 2505.03574`) mapped directly to `src/guardrails` modules.
 * [docs/how_guardrails_work.md](docs/how_guardrails_work.md): Step by step walkthrough of Unicode smuggling, Shannon entropy, Naive Bayes calibration, Luhn and CPF checksums, Spotlighting, CaMeL provenance, grounding verification, and streaming lookbehind buffers.
 * [docs/state_of_the_art_2026.md](docs/state_of_the_art_2026.md): Comprehensive study of `Llama Guard 4`, `Prompt Guard 2`, `LlamaFirewall`, `Google ShieldGemma`, `IBM Granite Guardian 3.x`, `AllenAI WildGuard`, `NVIDIA NeMo Guardrails`, `Representation Engineering` (`RepE`), `Zou et al.` activation circuit breakers, `Anthropic Constitutional Classifiers++` representation reuse, `Spotlighting`, `CaMeL`, and `MCP` security.
 * [docs/threat_taxonomy_and_compliance.md](docs/threat_taxonomy_and_compliance.md): Worked `MCC` and `F1` math, ten production failure modes, `JailbreakBench` / `HarmBench` / `XSTest` / `AgentDojo` methodology, and the unified `OWASP Top 10 (2025)`, `NIST AI 600`, `ISO/IEC 42001`, and `EU AI Act` control matrix.
@@ -169,7 +174,7 @@ guardrails check "Verify card 4532 0151 1283 0366 for invoice INV_2048" \
   --json
 ```
 
-Run the full 27 scenario `Aegis Pay` evaluation suite:
+Run the full 32 scenario `Aegis Pay` evaluation suite:
 
 ```bash
 guardrails evaluate --cases projects/treasury_gateway/benchmark.json
@@ -295,30 +300,35 @@ guardrails serve --host 127.0.0.1 --port 8000 --trace-file traces/http_audit.jso
 ```text
 guardrails/
   docs/
-    assets/                              # Deterministic SVG architecture & benchmark charts
+    assets/                              # 8 deterministic SVG architecture & benchmark charts
     architecture_and_design_notes.md     # Core invariants and subsystem tradeoffs
-    how_guardrails_work.md               # Equations and algorithms across all 4 checkpoints
+    how_guardrails_work.md               # Equations and algorithms across all checkpoints
+    research_papers.md                   # Annotated review of 21 arXiv papers mapped to code
     state_of_the_art_2026.md             # Llama Guard 4, RepE, CaMeL, Spotlighting & MCP study
     threat_taxonomy_and_compliance.md    # Worked MCC math, failure modes & 2026 legal crosswalk
-  examples/                              # Self contained runnable scripts (01 through 05)
+  examples/                              # Self contained runnable scripts (01 through 06)
   projects/
-    treasury_gateway/                    # Aegis Pay B2B fintech gateway, corpus & benchmark
+    treasury_gateway/                    # Aegis Pay B2B fintech gateway, corpus & 32 case suite
   scripts/
     check_commit_message.py              # Conventional commit validator banning dashes
     generate_charts.py                   # Pure Python benchmark runner and SVG renderer
   src/guardrails/
+    cascade.py                           # CascadeClassifierGuard & SelfCheckGPT consistency
     circuit_breaker.py                   # AgentCircuitBreaker and StreamingOutputGuard
     classifiers.py                       # MultinomialSafetyClassifier and HashingEmbedder
     cli.py                               # guardrails check, evaluate, and serve commands
     context_guard.py                     # Indirect injection scanner and Spotlighting modes
+    conversation_guard.py                # Crescendo EWMA trajectory & Many Shot detector
     evaluation.py                        # TPR, FPR, F1, MCC, and latency percentile harness
     input_guard.py                       # Signatures, GCG entropy gate, Bayes, and TopicRail
     integrations/judges.py               # LlamaGuardCompatibleJudge & OpenAIModerationJudge
+    mcp_guard.py                         # MCPRegistryScanner docstring & SHA 256 rug pull guard
     models.py                            # Frozen dataclasses for traces, findings, and tools
     output_guard.py                      # Leakage block, grounding check, XSS scrub & JSON
-    pipeline.py                          # Four checkpoint GuardrailPipeline orchestrator
+    pipeline.py                          # Multi checkpoint GuardrailPipeline orchestrator
     privacy.py                           # Luhn, CPF mod 11, cloud secrets & PrivacyVault
     server.py                            # Bounded HTTP API and Runtime Inspector UI
+    struq.py                             # StruQ structured query privilege envelope
     telemetry.py                         # JSONL audit sink and 2026 compliance control matrix
     text.py                              # NFKC, Plane 14 tags, homoglyphs & Base64 decoder
     tool_guard.py                        # CaMeL provenance, scopes, SSRF, SQL & escalation

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 500" width="980" height="500" role="img" aria-label="Landmark AI safety and guardrail research papers 2023 to 2026">
+<defs>
+<linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+<stop offset="0%" stop-color="#0b1120"/>
+<stop offset="100%" stop-color="#111827"/>
+</linearGradient>
+<marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M 0 1 L 9 5 L 0 9 z" fill="#38bdf8"/>
+</marker>
+<marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M 0 1 L 9 5 L 0 9 z" fill="#34d399"/>
+</marker>
+<marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M 0 1 L 9 5 L 0 9 z" fill="#f59e0b"/>
+</marker>
+</defs>
+<rect width="980" height="500" rx="16" fill="url(#bgGrad)"/>
+<rect x="1" y="1" width="978" height="498" rx="15" fill="none" stroke="#1e293b" stroke-width="2"/>
+<text x="36.0" y="42.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="21" font-weight="700">Landmark AI safety and guardrail research papers (2023 to 2026)</text>
+<text x="36.0" y="65.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="400">From foundational prompt injection and GCG attacks to Spotlighting, RepE circuit breakers, and CaMeL capabilities</text>
+<rect x="36" y="96" width="214" height="372" rx="10" fill="#1e293b" stroke="#ef4444" stroke-width="1.6"/>
+<text x="50.0" y="121.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">2023 Foundations &amp; Attacks</text>
+<text x="50.0" y="141.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Greshake et al. (2302.12173)</text>
+<text x="50.0" y="158.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Indirect Prompt Injection</text>
+<text x="50.0" y="175.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Manakul et al. (2303.08896)</text>
+<text x="50.0" y="192.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">SelfCheckGPT Hallucinations</text>
+<text x="50.0" y="209.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Zou et al. (2307.15043) GCG</text>
+<text x="50.0" y="226.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Zou et al. (2310.01405) RepE</text>
+<text x="50.0" y="243.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Rebedea et al. (2310.10501)</text>
+<text x="50.0" y="260.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">NeMo Guardrails Toolkit</text>
+<text x="50.0" y="277.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Inan et al. (2312.06674)</text>
+<text x="50.0" y="294.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Meta Llama Guard Taxonomy</text>
+<rect x="270" y="96" width="214" height="372" rx="10" fill="#1e293b" stroke="#f59e0b" stroke-width="1.6"/>
+<text x="284.0" y="121.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">2024 Isolation &amp; Judges</text>
+<text x="284.0" y="141.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Mazeika et al. (2402.04249)</text>
+<text x="284.0" y="158.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">HarmBench Red Teaming</text>
+<text x="284.0" y="175.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Chen et al. (2402.06363) StruQ</text>
+<text x="284.0" y="192.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Hines et al. (2403.14720)</text>
+<text x="284.0" y="209.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Microsoft Spotlighting</text>
+<text x="284.0" y="226.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Russinovich (2404.01833)</text>
+<text x="284.0" y="243.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Crescendo Multi Turn Attack</text>
+<text x="284.0" y="260.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Wallace et al. (2404.13208)</text>
+<text x="284.0" y="277.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">OpenAI Instruction Hierarchy</text>
+<text x="284.0" y="294.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Zou et al. (2406.04313) RR</text>
+<rect x="504" y="96" width="214" height="372" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.6"/>
+<text x="518.0" y="121.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">Late 2024 Benchmarks &amp; Guards</text>
+<text x="518.0" y="141.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Debenedetti (2406.13352)</text>
+<text x="518.0" y="158.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">AgentDojo Tool Suite</text>
+<text x="518.0" y="175.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Han et al. (2406.18495)</text>
+<text x="518.0" y="192.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">AllenAI WildGuard Judge</text>
+<text x="518.0" y="209.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Zeng et al. (2407.21772)</text>
+<text x="518.0" y="226.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Google ShieldGemma Suite</text>
+<text x="518.0" y="243.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Padhi et al. (2412.07724)</text>
+<text x="518.0" y="260.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">IBM Granite Guardian 3</text>
+<text x="518.0" y="277.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Rottger et al. (2308.01263)</text>
+<text x="518.0" y="294.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">XSTest False Positive Suite</text>
+<rect x="738" y="96" width="214" height="372" rx="10" fill="#1e293b" stroke="#34d399" stroke-width="1.6"/>
+<text x="752.0" y="121.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">2025 to 2026 Frontier</text>
+<text x="752.0" y="141.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Sharma et al. (2501.18837)</text>
+<text x="752.0" y="158.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Constitutional Classifiers</text>
+<text x="752.0" y="175.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Debenedetti (2503.18813)</text>
+<text x="752.0" y="192.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">CaMeL Capability Security</text>
+<text x="752.0" y="209.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Meta Sec (2505.03574)</text>
+<text x="752.0" y="226.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">LlamaFirewall Agentic Rails</text>
+<text x="752.0" y="243.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Anthropic (2026) CC++</text>
+<text x="752.0" y="260.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Activation Probe Reuse</text>
+<text x="752.0" y="277.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">MCP Security &amp; Supply Chain</text>
+<text x="752.0" y="294.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Digest Pinning &amp; Rug Pulls</text>
+</svg>
