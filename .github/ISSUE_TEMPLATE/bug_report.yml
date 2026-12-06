@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a reproducible failure in a guardrail checkpoint or policy validator
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What failed
+      description: Describe the expected decision and the observed decision.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Share a self contained Python snippet or CLI command.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Python and OS version
+    validations:
+      required: true

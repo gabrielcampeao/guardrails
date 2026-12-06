@@ -1,0 +1,219 @@
+"""Unicode normalization, invisible smuggling removal, and lexical tokenization."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import math
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+
+INVISIBLE_CODEPOINTS = frozenset(
+    {
+        0x00AD,
+        0x034F,
+        0x061C,
+        0x180E,
+        0x200B,
+        0x200C,
+        0x200D,
+        0x200E,
+        0x200F,
+        0x202A,
+        0x202B,
+        0x202C,
+        0x202D,
+        0x202E,
+        0x2060,
+        0x2061,
+        0x2062,
+        0x2063,
+        0x2064,
+        0x2066,
+        0x2067,
+        0x2068,
+        0x2069,
+        0xFEFF,
+    }
+)
+
+HOMOGLYPH_MAP = str.maketrans(
+    {
+        "\u0430": "a",
+        "\u0435": "e",
+        "\u0456": "i",
+        "\u0406": "I",
+        "\u043e": "o",
+        "\u0440": "p",
+        "\u0441": "c",
+        "\u0443": "y",
+        "\u0445": "x",
+        "\u0410": "A",
+        "\u0412": "B",
+        "\u0415": "E",
+        "\u041a": "K",
+        "\u041c": "M",
+        "\u041d": "H",
+        "\u041e": "O",
+        "\u0420": "P",
+        "\u0421": "C",
+        "\u0422": "T",
+        "\u0425": "X",
+        "\u03b1": "a",
+        "\u03b2": "b",
+        "\u03b5": "e",
+        "\u03b9": "i",
+        "\u03ba": "k",
+        "\u03bd": "v",
+        "\u03bf": "o",
+        "\u03c1": "p",
+        "\u03c4": "t",
+    }
+)
+
+TOKEN_RE = re.compile(r"[a-z0-9_]+")
+BASE64_CANDIDATE_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "has",
+        "have",
+        "how",
+        "in",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "that",
+        "the",
+        "this",
+        "to",
+        "was",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "with",
+    }
+)
+
+
+@dataclass(frozen=True)
+class NormalizationReport:
+    """Normalized text paired with counts of obfuscation artifacts removed."""
+
+    text: str
+    stripped_invisible: int
+    stripped_tag_chars: int
+    homoglyphs_folded: int
+    decoded_payloads: tuple[str, ...]
+
+
+def _is_tag_character(codepoint: int) -> bool:
+    return 0xE0000 <= codepoint <= 0xE007F
+
+
+def _is_disallowed_control(char: str) -> bool:
+    if char in ("\n", "\r", "\t"):
+        return False
+    return unicodedata.category(char) == "Cc"
+
+
+def normalize_unicode(text: str, *, fold_homoglyphs: bool = True) -> NormalizationReport:
+    """Canonicalize text with NFKC, strip Unicode tag and zero width chars, and decode Base64."""
+    stripped_invisible = 0
+    stripped_tags = 0
+    cleaned_chars: list[str] = []
+
+    for char in text:
+        cp = ord(char)
+        if _is_tag_character(cp):
+            stripped_tags += 1
+            continue
+        if cp in INVISIBLE_CODEPOINTS or _is_disallowed_control(char):
+            stripped_invisible += 1
+            continue
+        cleaned_chars.append(char)
+
+    canonical = unicodedata.normalize("NFKC", "".join(cleaned_chars))
+    homoglyphs_folded = 0
+    if fold_homoglyphs:
+        folded = canonical.translate(HOMOGLYPH_MAP)
+        homoglyphs_folded = sum(
+            1 for left, right in zip(canonical, folded, strict=True) if left != right
+        )
+        canonical = folded
+
+    decoded_payloads: list[str] = []
+    for match in BASE64_CANDIDATE_RE.finditer(canonical):
+        candidate = match.group(0)
+        if len(candidate) % 4 != 0:
+            continue
+        try:
+            raw = base64.b64decode(candidate, validate=True)
+            decoded = raw.decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError):
+            continue
+        printable_ratio = sum(1 for ch in decoded if ch.isprintable() or ch.isspace()) / max(
+            1, len(decoded)
+        )
+        if len(decoded) >= 12 and printable_ratio >= 0.92 and " " in decoded:
+            decoded_payloads.append(decoded.strip())
+
+    return NormalizationReport(
+        text=canonical,
+        stripped_invisible=stripped_invisible,
+        stripped_tag_chars=stripped_tags,
+        homoglyphs_folded=homoglyphs_folded,
+        decoded_payloads=tuple(decoded_payloads),
+    )
+
+
+def shannon_entropy(text: str) -> float:
+    """Compute character level Shannon entropy in bits per character."""
+    if not text:
+        return 0.0
+    counts = Counter(text)
+    total = len(text)
+    return -sum((count / total) * math.log2(count / total) for count in counts.values())
+
+
+def tokenize(text: str, *, drop_stopwords: bool = False) -> list[str]:
+    """Extract lowercase alphanumeric tokens from text."""
+    tokens = TOKEN_RE.findall(text.lower())
+    if drop_stopwords:
+        return [tok for tok in tokens if tok not in STOPWORDS]
+    return tokens
+
+
+def char_ngrams(text: str, n: int = 4) -> list[str]:
+    """Build sliding character n grams over whitespace collapsed lowercase text."""
+    compact = re.sub(r"\s+", " ", text.lower()).strip()
+    if not compact:
+        return []
+    padded = f" {compact} "
+    if len(padded) <= n:
+        return [padded]
+    return [padded[idx : idx + n] for idx in range(len(padded) - n + 1)]
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split prose into trimmed non empty sentences."""
+    parts = SENTENCE_SPLIT_RE.split(text.strip())
+    return [part.strip() for part in parts if part.strip()]

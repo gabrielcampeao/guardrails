@@ -1,0 +1,18 @@
+name: Feature request
+description: Propose a new guardrail detector, capability rule, or benchmark slice
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Security risk or engineering need
+      description: Explain which OWASP GenAI risk or runtime failure mode this addresses.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed checkpoint and metrics
+      description: State how TPR, FPR, and stage latency will be measured.
+    validations:
+      required: true
