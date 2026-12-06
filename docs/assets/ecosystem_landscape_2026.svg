@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 480" width="980" height="480" role="img" aria-label="Production AI guardrails ecosystem and 2026 standards">
+<defs>
+<linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+<stop offset="0%" stop-color="#0b1120"/>
+<stop offset="100%" stop-color="#111827"/>
+</linearGradient>
+<marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M 0 1 L 9 5 L 0 9 z" fill="#38bdf8"/>
+</marker>
+<marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M 0 1 L 9 5 L 0 9 z" fill="#34d399"/>
+</marker>
+<marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M 0 1 L 9 5 L 0 9 z" fill="#f59e0b"/>
+</marker>
+</defs>
+<rect width="980" height="480" rx="16" fill="url(#bgGrad)"/>
+<rect x="1" y="1" width="978" height="478" rx="15" fill="none" stroke="#1e293b" stroke-width="2"/>
+<text x="36.0" y="42.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="21" font-weight="700">Production AI guardrails ecosystem and 2026 governance map</text>
+<text x="36.0" y="65.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="400">How runtime Python rails connect to open weight safety classifiers, mechanistic defenses, and legal mandates</text>
+<rect x="36" y="96" width="284" height="152" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.6"/>
+<text x="50.0" y="121.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">Open Weight Safety Judges</text>
+<text x="50.0" y="141.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Llama Guard 4 &amp; Prompt Guard 2</text>
+<text x="50.0" y="158.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Google ShieldGemma (2B / 9B / 27B)</text>
+<text x="50.0" y="175.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">IBM Granite Guardian 3.x</text>
+<text x="50.0" y="192.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">AllenAI WildGuard dual judge</text>
+<text x="50.0" y="209.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Wired via LlamaGuardCompatibleJudge</text>
+<rect x="348" y="96" width="284" height="152" rx="10" fill="#1e293b" stroke="#818cf8" stroke-width="1.6"/>
+<text x="362.0" y="121.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">Orchestration &amp; Architecture</text>
+<text x="362.0" y="141.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">NVIDIA NeMo Guardrails (Colang 2)</text>
+<text x="362.0" y="158.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Meta LlamaFirewall agentic rails</text>
+<text x="362.0" y="175.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">CaMeL capability provenance (2025)</text>
+<text x="362.0" y="192.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Microsoft Spotlighting datamarking</text>
+<text x="362.0" y="209.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Implemented natively in src/guardrails</text>
+<rect x="660" y="96" width="284" height="152" rx="10" fill="#1e293b" stroke="#34d399" stroke-width="1.6"/>
+<text x="674.0" y="121.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">Mechanistic &amp; Frontier Defenses</text>
+<text x="674.0" y="141.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Representation Engineering (RepE)</text>
+<text x="674.0" y="158.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Activation Circuit Breakers (Zou)</text>
+<text x="674.0" y="175.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Anthropic Constitutional Classifiers++</text>
+<text x="674.0" y="192.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Linear activation probes (~1% cost)</text>
+<text x="674.0" y="209.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Paired with AgentCircuitBreaker</text>
+<rect x="36" y="276" width="284" height="162" rx="10" fill="#1e293b" stroke="#f59e0b" stroke-width="1.6"/>
+<text x="50.0" y="301.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">Adversarial Benchmarks</text>
+<text x="50.0" y="321.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">JailbreakBench (GCG, PAIR, TAP)</text>
+<text x="50.0" y="338.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">HarmBench multi hazard suite</text>
+<text x="50.0" y="355.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">XSTest lexical false positive traps</text>
+<text x="50.0" y="372.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">AgentDojo &amp; InjecAgent tool suites</text>
+<rect x="348" y="276" width="284" height="162" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.6"/>
+<text x="362.0" y="301.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">OWASP GenAI Top 10 (2025)</text>
+<text x="362.0" y="321.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">LLM01 Prompt Injection (Direct/IPI)</text>
+<text x="362.0" y="338.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">LLM02 Sensitive Info Disclosure</text>
+<text x="362.0" y="355.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">LLM06 Excessive Agency &amp; MCP</text>
+<text x="362.0" y="372.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">LLM07 System Prompt Leakage</text>
+<rect x="660" y="276" width="284" height="162" rx="10" fill="#1e293b" stroke="#34d399" stroke-width="1.6"/>
+<text x="674.0" y="301.0" text-anchor="start" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">2026 Regulatory Crosswalk</text>
+<text x="674.0" y="321.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">EU AI Act Art. 12, 14, 15, 55</text>
+<text x="674.0" y="338.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">NIST AI 600 GenAI Profile</text>
+<text x="674.0" y="355.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">ISO/IEC 42001 AIMS Controls</text>
+<text x="674.0" y="372.0" text-anchor="start" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.3" font-weight="400">Emitted per trace in telemetry.py</text>
+</svg>
