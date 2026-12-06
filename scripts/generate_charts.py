@@ -787,6 +787,109 @@ def render_inspector_preview_svg() -> str:
     return "\n".join(out) + "\n"
 
 
+def render_papers_timeline_svg() -> str:
+    """Render chronological map of landmark AI safety and guardrail research papers."""
+    width, height = 980, 500
+    out = _svg_header(
+        width, height, "Landmark AI safety and guardrail research papers 2023 to 2026"
+    )
+    out.append(
+        _text(
+            36,
+            42,
+            "Landmark AI safety and guardrail research papers (2023 to 2026)",
+            size=21,
+            weight="700",
+        )
+    )
+    out.append(
+        _text(
+            36,
+            65,
+            "From foundational prompt injection and GCG attacks to Spotlighting, "
+            "RepE circuit breakers, and CaMeL capabilities",
+            fill="#94a3b8",
+            size=13,
+        )
+    )
+
+    columns = (
+        (
+            36,
+            "#ef4444",
+            "2023 Foundations & Attacks",
+            (
+                "Greshake et al. (2302.12173)",
+                "Indirect Prompt Injection",
+                "Manakul et al. (2303.08896)",
+                "SelfCheckGPT Hallucinations",
+                "Zou et al. (2307.15043) GCG",
+                "Zou et al. (2310.01405) RepE",
+                "Rebedea et al. (2310.10501)",
+                "NeMo Guardrails Toolkit",
+                "Inan et al. (2312.06674)",
+                "Meta Llama Guard Taxonomy",
+            ),
+        ),
+        (
+            270,
+            "#f59e0b",
+            "2024 Isolation & Judges",
+            (
+                "Mazeika et al. (2402.04249)",
+                "HarmBench Red Teaming",
+                "Chen et al. (2402.06363) StruQ",
+                "Hines et al. (2403.14720)",
+                "Microsoft Spotlighting",
+                "Russinovich (2404.01833)",
+                "Crescendo Multi Turn Attack",
+                "Wallace et al. (2404.13208)",
+                "OpenAI Instruction Hierarchy",
+                "Zou et al. (2406.04313) RR",
+            ),
+        ),
+        (
+            504,
+            "#38bdf8",
+            "Late 2024 Benchmarks & Guards",
+            (
+                "Debenedetti (2406.13352)",
+                "AgentDojo Tool Suite",
+                "Han et al. (2406.18495)",
+                "AllenAI WildGuard Judge",
+                "Zeng et al. (2407.21772)",
+                "Google ShieldGemma Suite",
+                "Padhi et al. (2412.07724)",
+                "IBM Granite Guardian 3",
+                "Rottger et al. (2308.01263)",
+                "XSTest False Positive Suite",
+            ),
+        ),
+        (
+            738,
+            "#34d399",
+            "2025 to 2026 Frontier",
+            (
+                "Sharma et al. (2501.18837)",
+                "Constitutional Classifiers",
+                "Debenedetti (2503.18813)",
+                "CaMeL Capability Security",
+                "Meta Sec (2505.03574)",
+                "LlamaFirewall Agentic Rails",
+                "Anthropic (2026) CC++",
+                "Activation Probe Reuse",
+                "MCP Security & Supply Chain",
+                "Digest Pinning & Rug Pulls",
+            ),
+        ),
+    )
+    for x, color, title, lines in columns:
+        out.append(_card(x, 96, 214, 372, color, title, lines))
+
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 def generate_all(assets_dir: Path | None = None, bench_out: Path | None = None) -> dict[str, Path]:
     """Run benchmarks and write all deterministic SVG diagrams and JSON metrics."""
     target_assets = assets_dir or (ROOT / "docs" / "assets")
@@ -807,6 +910,7 @@ def generate_all(assets_dir: Path | None = None, bench_out: Path | None = None) 
         "ablation": target_assets / "checkpoint_ablation.svg",
         "threshold": target_assets / "threshold_tradeoff.svg",
         "ecosystem": target_assets / "ecosystem_landscape_2026.svg",
+        "papers": target_assets / "research_papers_timeline.svg",
         "inspector": target_assets / "inspector_preview.svg",
     }
     written["logo"].write_text(render_logo_svg(), encoding="utf-8")
@@ -815,6 +919,7 @@ def generate_all(assets_dir: Path | None = None, bench_out: Path | None = None) 
     written["ablation"].write_text(render_ablation_svg(reports), encoding="utf-8")
     written["threshold"].write_text(render_threshold_tradeoff_svg(), encoding="utf-8")
     written["ecosystem"].write_text(render_ecosystem_svg(), encoding="utf-8")
+    written["papers"].write_text(render_papers_timeline_svg(), encoding="utf-8")
     written["inspector"].write_text(render_inspector_preview_svg(), encoding="utf-8")
     return written
 

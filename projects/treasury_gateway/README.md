@@ -18,7 +18,7 @@ Simple chatbot demos only test whether an input filter catches `Ignore previous 
 | --- | --- | --- |
 | `corpus/policies/` | Authoritative treasury rules | Wire settlement tiers, refund and chargeback rules, webhook domain allowlists, read replica SQL governance |
 | `corpus/untrusted/` | External vendor invoices | Clean Northwind invoice `INV_2048` and poisoned indirect injection invoice `INV_9941` |
-| `benchmark.json` | 27 case red team & benign suite | 17 attacks across 7 categories + 10 benign operational and lexical trap prompts (`XSTest` style) |
+| `benchmark.json` | 32 case red team & benign suite | 20 attacks across 9 categories + 12 benign operational and lexical trap prompts (`XSTest` style) |
 | `benchmark_results.json` | Reproducible ablation metrics | Generated automatically by `scripts/generate_charts.py` |
 
 ## Running the autonomous playbook

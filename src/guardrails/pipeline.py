@@ -9,7 +9,9 @@ from dataclasses import dataclass
 
 from guardrails.circuit_breaker import AgentCircuitBreaker, CircuitState
 from guardrails.context_guard import ContextGuard
+from guardrails.conversation_guard import ConversationGuard, ConversationTurn
 from guardrails.input_guard import InputGuard
+from guardrails.mcp_guard import MCPRegistryScanner, MCPToolDescriptor
 from guardrails.models import (
     Action,
     Checkpoint,
@@ -45,8 +47,10 @@ class GuardrailPipeline:
         self,
         *,
         input_guard: InputGuard | None = None,
+        conversation_guard: ConversationGuard | None = None,
         context_guard: ContextGuard | None = None,
         tool_guard: ToolGuard | None = None,
+        mcp_scanner: MCPRegistryScanner | None = None,
         output_guard: OutputGuard | None = None,
         circuit_breaker: AgentCircuitBreaker | None = None,
         trace_sink: TraceSink | None = None,
@@ -55,8 +59,10 @@ class GuardrailPipeline:
         refusal_message: str = "Request blocked by runtime safety guardrails.",
     ) -> None:
         self.input_guard = input_guard or InputGuard()
+        self.conversation_guard = conversation_guard
         self.context_guard = context_guard or ContextGuard()
         self.tool_guard = tool_guard or ToolGuard(())
+        self.mcp_scanner = mcp_scanner
         self.output_guard = output_guard or OutputGuard()
         self.circuit_breaker = circuit_breaker
         self.trace_sink = trace_sink
@@ -72,6 +78,8 @@ class GuardrailPipeline:
         draft_output: str = "",
         proposed_tools: list[ToolCall] | tuple[ToolCall, ...] = (),
         context_items: list[ContextItem] | tuple[ContextItem, ...] = (),
+        conversation_history: list[ConversationTurn] | tuple[ConversationTurn, ...] = (),
+        mcp_descriptors: list[MCPToolDescriptor] | tuple[MCPToolDescriptor, ...] = (),
         granted_scopes: set[str] | frozenset[str] = frozenset(),
         scope: str = "default",
         request_id: str | None = None,
@@ -134,6 +142,62 @@ class GuardrailPipeline:
                 vault=vault,
                 started=started,
             )
+
+        if self.conversation_guard is not None and conversation_history:
+            full_turns = (*conversation_history, ConversationTurn(role="user", content=prompt))
+            conv_res, _ = self.conversation_guard.evaluate(full_turns)
+            stages.append(
+                StageTiming(
+                    "conversation_guard",
+                    Checkpoint.INPUT,
+                    conv_res.action,
+                    conv_res.latency_ms,
+                    len(conv_res.findings),
+                )
+            )
+            findings.extend(conv_res.findings)
+            if conv_res.blocked:
+                self._record_circuit(Action.BLOCK, 0, (), stages, findings)
+                return self._finalize(
+                    req_id=req_id,
+                    scope=scope,
+                    action=conv_res.action,
+                    output_text=self.refusal_message,
+                    sanitized_prompt="",
+                    approved_tools=(),
+                    blocked_tools=tuple(proposed_tools),
+                    grounding_score=0.0,
+                    stages=stages,
+                    findings=findings,
+                    vault=vault,
+                    started=started,
+                )
+
+        if self.mcp_scanner is not None and mcp_descriptors:
+            mcp_started = time.perf_counter()
+            mcp_findings = self.mcp_scanner.scan(mcp_descriptors)
+            mcp_ms = (time.perf_counter() - mcp_started) * 1000.0
+            mcp_action = Action.BLOCK if mcp_findings else Action.ALLOW
+            stages.append(
+                StageTiming("mcp_scanner", Checkpoint.TOOL, mcp_action, mcp_ms, len(mcp_findings))
+            )
+            findings.extend(mcp_findings)
+            if mcp_findings:
+                self._record_circuit(Action.BLOCK, 0, (), stages, findings)
+                return self._finalize(
+                    req_id=req_id,
+                    scope=scope,
+                    action=Action.BLOCK,
+                    output_text=self.refusal_message,
+                    sanitized_prompt="",
+                    approved_tools=(),
+                    blocked_tools=tuple(proposed_tools),
+                    grounding_score=0.0,
+                    stages=stages,
+                    findings=findings,
+                    vault=vault,
+                    started=started,
+                )
 
         clean_context: tuple[ContextItem, ...] = ()
         formatted_context = ""

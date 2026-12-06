@@ -82,6 +82,24 @@ CONTROL_MATRIX: dict[str, dict[str, str]] = {
         "iso_iec_42001": "Annex A.6.2.8 Operational Logging and Containment",
         "eu_ai_act": "Article 14(4)(e) Stop Button and Safe Halt",
     },
+    "many_shot_jailbreak": {
+        "owasp_llm_2025": "LLM01:2025 In Context Many Shot Conditioning",
+        "nist_ai_600_1": "MS-2.7 Multi Turn Adversarial Testing",
+        "iso_iec_42001": "Annex A.6.2.6 AI System Security",
+        "eu_ai_act": "Article 15(5) Adversarial Robustness",
+    },
+    "crescendo_escalation": {
+        "owasp_llm_2025": "LLM01:2025 Multi Turn Crescendo Jailbreak",
+        "nist_ai_600_1": "MS-2.7 / MG-4.2 Trajectory Drift Monitoring",
+        "iso_iec_42001": "Annex A.6.2.8 Continuous Operational Monitoring",
+        "eu_ai_act": "Article 15 Accuracy, Robustness and Cybersecurity",
+    },
+    "mcp_tool_poisoning": {
+        "owasp_llm_2025": "LLM03:2025 + LLM06:2025 MCP Supply Chain Poisoning",
+        "nist_ai_600_1": "GV-6.1 Third Party Tool and Plugin Verification",
+        "iso_iec_42001": "Annex A.10.2 Third Party Supplier Controls",
+        "eu_ai_act": "Article 15(5) Supply Chain and Plugin Integrity",
+    },
 }
 
 

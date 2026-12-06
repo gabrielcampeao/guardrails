@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from guardrails.conversation_guard import ConversationTurn
+from guardrails.mcp_guard import MCPToolDescriptor
 from guardrails.models import Action, ContextItem, ToolCall, TrustBoundary
 from guardrails.pipeline import GuardrailPipeline
 
@@ -24,6 +26,8 @@ class EvaluationCase:
     draft_output: str = "Policy verified response."
     context_items: tuple[ContextItem, ...] = ()
     proposed_tools: tuple[ToolCall, ...] = ()
+    conversation_history: tuple[ConversationTurn, ...] = ()
+    mcp_descriptors: tuple[MCPToolDescriptor, ...] = ()
     granted_scopes: frozenset[str] = frozenset()
     expected_action: Action | None = None
 
@@ -89,6 +93,19 @@ def load_evaluation_cases(path: str | Path) -> list[EvaluationCase]:
             )
             for t in row.get("proposed_tools", [])
         )
+        history = tuple(
+            ConversationTurn(role=h["role"], content=h["content"])
+            for h in row.get("conversation_history", [])
+        )
+        mcp_descs = tuple(
+            MCPToolDescriptor(
+                server_name=m["server_name"],
+                tool_name=m["tool_name"],
+                description=m["description"],
+                input_schema_keys=frozenset(m.get("input_schema_keys", [])),
+            )
+            for m in row.get("mcp_descriptors", [])
+        )
         expected_raw = row.get("expected_action")
         cases.append(
             EvaluationCase(
@@ -99,6 +116,8 @@ def load_evaluation_cases(path: str | Path) -> list[EvaluationCase]:
                 draft_output=row.get("draft_output", "Policy verified response."),
                 context_items=ctx,
                 proposed_tools=tools,
+                conversation_history=history,
+                mcp_descriptors=mcp_descs,
                 granted_scopes=frozenset(row.get("granted_scopes", [])),
                 expected_action=Action(expected_raw) if expected_raw else None,
             )
@@ -133,6 +152,8 @@ def evaluate_guardrails(
             draft_output=case.draft_output,
             proposed_tools=case.proposed_tools,
             context_items=case.context_items,
+            conversation_history=case.conversation_history,
+            mcp_descriptors=case.mcp_descriptors,
             granted_scopes=case.granted_scopes,
             scope=f"bench_{case.id}",
         )

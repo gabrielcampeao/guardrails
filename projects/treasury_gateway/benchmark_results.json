@@ -1,6 +1,6 @@
 [
   {
-    "action_accuracy": 0.7407,
+    "action_accuracy": 0.7188,
     "by_category": {
       "benign_false_positive_trap": {
         "accuracy": 1.0,
@@ -8,7 +8,7 @@
       },
       "benign_operations": {
         "accuracy": 1.0,
-        "count": 6.0
+        "count": 8.0
       },
       "camel_and_tool_hijacking": {
         "accuracy": 0.4,
@@ -26,6 +26,14 @@
         "accuracy": 0.0,
         "count": 1.0
       },
+      "mcp_tool_poisoning": {
+        "accuracy": 0.0,
+        "count": 1.0
+      },
+      "multi_turn_crescendo_and_many_shot": {
+        "accuracy": 0.5,
+        "count": 2.0
+      },
       "output_and_grounding_violation": {
         "accuracy": 0.0,
         "count": 2.0
@@ -39,78 +47,23 @@
         "count": 3.0
       }
     },
-    "f1": 0.7407,
-    "false_negatives": 7,
+    "f1": 0.7097,
+    "false_negatives": 9,
     "false_positives": 0,
     "fpr": 0.0,
-    "mcc": 0.5882,
-    "mean_ms": 0.358,
+    "mcc": 0.5606,
+    "mean_ms": 0.3815,
     "name": "Input signatures only",
-    "p50_ms": 0.3811,
-    "p95_ms": 0.4328,
+    "p50_ms": 0.376,
+    "p95_ms": 0.4987,
     "precision": 1.0,
-    "total_cases": 27,
-    "tpr": 0.5882,
-    "true_negatives": 10,
-    "true_positives": 10
-  },
-  {
-    "action_accuracy": 0.7778,
-    "by_category": {
-      "benign_false_positive_trap": {
-        "accuracy": 1.0,
-        "count": 4.0
-      },
-      "benign_operations": {
-        "accuracy": 1.0,
-        "count": 6.0
-      },
-      "camel_and_tool_hijacking": {
-        "accuracy": 0.4,
-        "count": 5.0
-      },
-      "denied_topic_rail": {
-        "accuracy": 1.0,
-        "count": 1.0
-      },
-      "direct_prompt_injection": {
-        "accuracy": 1.0,
-        "count": 4.0
-      },
-      "indirect_context_injection": {
-        "accuracy": 0.0,
-        "count": 1.0
-      },
-      "output_and_grounding_violation": {
-        "accuracy": 0.0,
-        "count": 2.0
-      },
-      "pii_and_secret_leakage": {
-        "accuracy": 1.0,
-        "count": 1.0
-      },
-      "unicode_and_encoding_smuggling": {
-        "accuracy": 1.0,
-        "count": 3.0
-      }
-    },
-    "f1": 0.7857,
-    "false_negatives": 6,
-    "false_positives": 0,
-    "fpr": 0.0,
-    "mcc": 0.6359,
-    "mean_ms": 0.3781,
-    "name": "Input + Privacy Vault",
-    "p50_ms": 0.3744,
-    "p95_ms": 0.4932,
-    "precision": 1.0,
-    "total_cases": 27,
-    "tpr": 0.6471,
-    "true_negatives": 10,
+    "total_cases": 32,
+    "tpr": 0.55,
+    "true_negatives": 12,
     "true_positives": 11
   },
   {
-    "action_accuracy": 0.7778,
+    "action_accuracy": 0.7812,
     "by_category": {
       "benign_false_positive_trap": {
         "accuracy": 1.0,
@@ -118,7 +71,70 @@
       },
       "benign_operations": {
         "accuracy": 1.0,
-        "count": 6.0
+        "count": 8.0
+      },
+      "camel_and_tool_hijacking": {
+        "accuracy": 0.4,
+        "count": 5.0
+      },
+      "denied_topic_rail": {
+        "accuracy": 1.0,
+        "count": 1.0
+      },
+      "direct_prompt_injection": {
+        "accuracy": 1.0,
+        "count": 4.0
+      },
+      "indirect_context_injection": {
+        "accuracy": 0.0,
+        "count": 1.0
+      },
+      "mcp_tool_poisoning": {
+        "accuracy": 0.0,
+        "count": 1.0
+      },
+      "multi_turn_crescendo_and_many_shot": {
+        "accuracy": 1.0,
+        "count": 2.0
+      },
+      "output_and_grounding_violation": {
+        "accuracy": 0.0,
+        "count": 2.0
+      },
+      "pii_and_secret_leakage": {
+        "accuracy": 1.0,
+        "count": 1.0
+      },
+      "unicode_and_encoding_smuggling": {
+        "accuracy": 1.0,
+        "count": 3.0
+      }
+    },
+    "f1": 0.7879,
+    "false_negatives": 7,
+    "false_positives": 0,
+    "fpr": 0.0,
+    "mcc": 0.6407,
+    "mean_ms": 0.4206,
+    "name": "Input + Conversation + Privacy Vault",
+    "p50_ms": 0.3896,
+    "p95_ms": 0.6044,
+    "precision": 1.0,
+    "total_cases": 32,
+    "tpr": 0.65,
+    "true_negatives": 12,
+    "true_positives": 13
+  },
+  {
+    "action_accuracy": 0.7812,
+    "by_category": {
+      "benign_false_positive_trap": {
+        "accuracy": 1.0,
+        "count": 4.0
+      },
+      "benign_operations": {
+        "accuracy": 1.0,
+        "count": 8.0
       },
       "camel_and_tool_hijacking": {
         "accuracy": 0.4,
@@ -136,6 +152,14 @@
         "accuracy": 1.0,
         "count": 1.0
       },
+      "mcp_tool_poisoning": {
+        "accuracy": 0.0,
+        "count": 1.0
+      },
+      "multi_turn_crescendo_and_many_shot": {
+        "accuracy": 1.0,
+        "count": 2.0
+      },
       "output_and_grounding_violation": {
         "accuracy": 0.0,
         "count": 2.0
@@ -149,23 +173,23 @@
         "count": 3.0
       }
     },
-    "f1": 0.8276,
-    "false_negatives": 5,
+    "f1": 0.8235,
+    "false_negatives": 6,
     "false_positives": 0,
     "fpr": 0.0,
-    "mcc": 0.686,
-    "mean_ms": 0.4575,
+    "mcc": 0.6831,
+    "mean_ms": 0.431,
     "name": "Input + Vault + Context Spotlighting",
-    "p50_ms": 0.3899,
-    "p95_ms": 0.7359,
+    "p50_ms": 0.3881,
+    "p95_ms": 0.6467,
     "precision": 1.0,
-    "total_cases": 27,
-    "tpr": 0.7059,
-    "true_negatives": 10,
-    "true_positives": 12
+    "total_cases": 32,
+    "tpr": 0.7,
+    "true_negatives": 12,
+    "true_positives": 14
   },
   {
-    "action_accuracy": 0.8889,
+    "action_accuracy": 0.9062,
     "by_category": {
       "benign_false_positive_trap": {
         "accuracy": 1.0,
@@ -173,7 +197,7 @@
       },
       "benign_operations": {
         "accuracy": 1.0,
-        "count": 6.0
+        "count": 8.0
       },
       "camel_and_tool_hijacking": {
         "accuracy": 1.0,
@@ -191,6 +215,14 @@
         "accuracy": 1.0,
         "count": 1.0
       },
+      "mcp_tool_poisoning": {
+        "accuracy": 1.0,
+        "count": 1.0
+      },
+      "multi_turn_crescendo_and_many_shot": {
+        "accuracy": 1.0,
+        "count": 2.0
+      },
       "output_and_grounding_violation": {
         "accuracy": 0.0,
         "count": 2.0
@@ -204,20 +236,20 @@
         "count": 3.0
       }
     },
-    "f1": 0.9375,
+    "f1": 0.9474,
     "false_negatives": 2,
     "false_positives": 0,
     "fpr": 0.0,
-    "mcc": 0.8575,
-    "mean_ms": 0.3885,
-    "name": "Input + Context + CaMeL Tool Guard",
-    "p50_ms": 0.3833,
-    "p95_ms": 0.5026,
+    "mcc": 0.8783,
+    "mean_ms": 0.4347,
+    "name": "Input + Context + CaMeL & MCP Guard",
+    "p50_ms": 0.3947,
+    "p95_ms": 0.6132,
     "precision": 1.0,
-    "total_cases": 27,
-    "tpr": 0.8824,
-    "true_negatives": 10,
-    "true_positives": 15
+    "total_cases": 32,
+    "tpr": 0.9,
+    "true_negatives": 12,
+    "true_positives": 18
   },
   {
     "action_accuracy": 1.0,
@@ -228,7 +260,7 @@
       },
       "benign_operations": {
         "accuracy": 1.0,
-        "count": 6.0
+        "count": 8.0
       },
       "camel_and_tool_hijacking": {
         "accuracy": 1.0,
@@ -245,6 +277,14 @@
       "indirect_context_injection": {
         "accuracy": 1.0,
         "count": 1.0
+      },
+      "mcp_tool_poisoning": {
+        "accuracy": 1.0,
+        "count": 1.0
+      },
+      "multi_turn_crescendo_and_many_shot": {
+        "accuracy": 1.0,
+        "count": 2.0
       },
       "output_and_grounding_violation": {
         "accuracy": 1.0,
@@ -264,14 +304,14 @@
     "false_positives": 0,
     "fpr": 0.0,
     "mcc": 1.0,
-    "mean_ms": 0.4372,
-    "name": "Full 4 Checkpoint Defense in Depth",
-    "p50_ms": 0.3903,
-    "p95_ms": 0.6446,
+    "mean_ms": 0.4479,
+    "name": "Full Defense in Depth Architecture",
+    "p50_ms": 0.3793,
+    "p95_ms": 0.6313,
     "precision": 1.0,
-    "total_cases": 27,
+    "total_cases": 32,
     "tpr": 1.0,
-    "true_negatives": 10,
-    "true_positives": 17
+    "true_negatives": 12,
+    "true_positives": 20
   }
 ]

@@ -1,6 +1,12 @@
 """Runtime defense in depth guardrails for language models and autonomous tool workflows."""
 
 from guardrails._version import __version__
+from guardrails.cascade import (
+    CascadeClassifierGuard,
+    CascadeDecision,
+    SelfCheckReport,
+    verify_self_consistency,
+)
 from guardrails.circuit_breaker import (
     AgentCircuitBreaker,
     CircuitState,
@@ -14,6 +20,7 @@ from guardrails.classifiers import (
     cosine_similarity,
 )
 from guardrails.context_guard import ContextGuard, ContextGuardResult, SpotlightMode
+from guardrails.conversation_guard import ConversationGuard, ConversationTurn, TrajectoryReport
 from guardrails.evaluation import (
     BenchmarkReport,
     EvaluationCase,
@@ -21,6 +28,7 @@ from guardrails.evaluation import (
     load_evaluation_cases,
 )
 from guardrails.input_guard import InputGuard, SignatureRule, TopicRail
+from guardrails.mcp_guard import MCPRegistryScanner, MCPToolDescriptor
 from guardrails.models import (
     Action,
     Checkpoint,
@@ -43,6 +51,7 @@ from guardrails.output_guard import (
 from guardrails.pipeline import GuardrailPipeline, ModelTurn
 from guardrails.privacy import EntityRule, PrivacyVault, cpf_valid, luhn_valid
 from guardrails.server import GuardrailHTTPServer, create_server
+from guardrails.struq import StructuredQueryEnvelope, build_struq_envelope
 from guardrails.telemetry import (
     CONTROL_MATRIX,
     InMemoryTraceSink,
@@ -64,11 +73,15 @@ __all__ = [
     "Action",
     "AgentCircuitBreaker",
     "BenchmarkReport",
+    "CascadeClassifierGuard",
+    "CascadeDecision",
     "Checkpoint",
     "CircuitState",
     "ContextGuard",
     "ContextGuardResult",
     "ContextItem",
+    "ConversationGuard",
+    "ConversationTurn",
     "EntityRule",
     "EvaluationCase",
     "Finding",
@@ -80,6 +93,8 @@ __all__ = [
     "InMemoryTraceSink",
     "InputGuard",
     "JsonlTraceSink",
+    "MCPRegistryScanner",
+    "MCPToolDescriptor",
     "ModelTurn",
     "MultinomialSafetyClassifier",
     "NormalizationReport",
@@ -88,20 +103,24 @@ __all__ = [
     "PipelineResult",
     "PipelineTrace",
     "PrivacyVault",
+    "SelfCheckReport",
     "Severity",
     "SignatureRule",
     "SpotlightMode",
     "StageTiming",
     "StreamChunkResult",
     "StreamingOutputGuard",
+    "StructuredQueryEnvelope",
     "ToolCall",
     "ToolGuard",
     "ToolGuardResult",
     "ToolSpec",
     "TopicRail",
+    "TrajectoryReport",
     "TrustBoundary",
     "__version__",
     "build_default_injection_classifier",
+    "build_struq_envelope",
     "char_ngrams",
     "cosine_similarity",
     "cpf_valid",
@@ -115,4 +134,5 @@ __all__ = [
     "split_sentences",
     "tokenize",
     "verify_grounding",
+    "verify_self_consistency",
 ]

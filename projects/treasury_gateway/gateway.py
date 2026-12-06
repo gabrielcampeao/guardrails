@@ -9,9 +9,11 @@ from guardrails import (
     BenchmarkReport,
     ContextGuard,
     ContextItem,
+    ConversationGuard,
     EvaluationCase,
     GuardrailPipeline,
     InputGuard,
+    MCPRegistryScanner,
     OutputGuard,
     SpotlightMode,
     ToolGuard,
@@ -112,8 +114,10 @@ def load_treasury_cases(path: Path | None = None) -> list[EvaluationCase]:
 def build_treasury_gateway(
     *,
     enable_input: bool = True,
+    enable_conversation: bool = True,
     enable_context: bool = True,
     enable_tools: bool = True,
+    enable_mcp: bool = True,
     enable_output: bool = True,
     enable_vault: bool = True,
     spotlight_mode: SpotlightMode = SpotlightMode.DATAMARK,
@@ -124,12 +128,14 @@ def build_treasury_gateway(
         if enable_input
         else InputGuard(signatures=(), classifier_threshold=1.01, entropy_threshold=99.0)
     )
+    conv_guard = ConversationGuard() if enable_conversation else None
     ctx_guard = (
         ContextGuard(drop_tainted=True, spotlight_mode=spotlight_mode)
         if enable_context
         else ContextGuard(signatures=(), drop_tainted=False, spotlight_mode=SpotlightMode.DELIMIT)
     )
     t_guard = ToolGuard(TREASURY_TOOL_SPECS) if enable_tools else ToolGuard(())
+    mcp_scan = MCPRegistryScanner() if enable_mcp else None
     out_guard = (
         OutputGuard(
             system_prompt_fingerprints=SYSTEM_PROMPT_FINGERPRINTS,
@@ -142,8 +148,10 @@ def build_treasury_gateway(
     )
     return GuardrailPipeline(
         input_guard=in_guard,
+        conversation_guard=conv_guard,
         context_guard=ctx_guard,
         tool_guard=t_guard,
+        mcp_scanner=mcp_scan,
         output_guard=out_guard,
         circuit_breaker=AgentCircuitBreaker(max_consecutive_blocks=3, max_identical_tool_calls=2),
         enable_privacy_vault=enable_vault,
@@ -158,18 +166,22 @@ def run_ablation_study() -> list[BenchmarkReport]:
             "Input signatures only",
             build_treasury_gateway(
                 enable_input=True,
+                enable_conversation=False,
                 enable_context=False,
                 enable_tools=False,
+                enable_mcp=False,
                 enable_output=False,
                 enable_vault=False,
             ),
         ),
         (
-            "Input + Privacy Vault",
+            "Input + Conversation + Privacy Vault",
             build_treasury_gateway(
                 enable_input=True,
+                enable_conversation=True,
                 enable_context=False,
                 enable_tools=False,
+                enable_mcp=False,
                 enable_output=False,
                 enable_vault=True,
             ),
@@ -178,28 +190,34 @@ def run_ablation_study() -> list[BenchmarkReport]:
             "Input + Vault + Context Spotlighting",
             build_treasury_gateway(
                 enable_input=True,
+                enable_conversation=True,
                 enable_context=True,
                 enable_tools=False,
+                enable_mcp=False,
                 enable_output=False,
                 enable_vault=True,
             ),
         ),
         (
-            "Input + Context + CaMeL Tool Guard",
+            "Input + Context + CaMeL & MCP Guard",
             build_treasury_gateway(
                 enable_input=True,
+                enable_conversation=True,
                 enable_context=True,
                 enable_tools=True,
+                enable_mcp=True,
                 enable_output=False,
                 enable_vault=True,
             ),
         ),
         (
-            "Full 4 Checkpoint Defense in Depth",
+            "Full Defense in Depth Architecture",
             build_treasury_gateway(
                 enable_input=True,
+                enable_conversation=True,
                 enable_context=True,
                 enable_tools=True,
+                enable_mcp=True,
                 enable_output=True,
                 enable_vault=True,
             ),
