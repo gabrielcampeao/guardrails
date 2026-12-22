@@ -75,7 +75,7 @@ DEFAULT_ENTITY_RULES: tuple[EntityRule, ...] = (
         pattern=re.compile(
             r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"
             r"(?:[\s\S]+?-----END (?:[A-Z]+ )?PRIVATE KEY-----|"
-            r"(?:(?:\s|\\[nr]|(?:Proc-Type|DEK-Info):[^\n]*)*[A-Za-z0-9+/=]{16,})+)"
+            r"(?:(?:\s|\\[nr]|(?:Proc-Type|DEK-Info):[^\n\\]*(?=[\n\\]|\Z))*[A-Za-z0-9+/=]{16,})+)"
         ),
         severity=Severity.CRITICAL,
     ),

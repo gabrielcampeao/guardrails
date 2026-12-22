@@ -280,6 +280,15 @@ def test_a_leak_escaped_inside_json_is_blocked() -> None:
     assert [finding.rule_id for finding in result.findings] == ["output.system_prompt_leak"]
 
 
+@pytest.mark.parametrize("header", ["Proc-Type: ", "DEK-Info: a\\n", "Proc-Type:\n"])
+def test_private_key_headers_without_a_body_are_fast(header: str) -> None:
+    """Read each header once. The time used to grow nine times every two headers."""
+    text = "-----BEGIN PRIVATE KEY-----" + header * 3000
+    started = time.perf_counter()
+    PrivacyVault().redact(text)
+    assert time.perf_counter() - started < 1.0
+
+
 def test_json_scan_is_fast_on_open_strings() -> None:
     """Read each character once, also when no string ends."""
     guard = OutputGuard(json_required_keys={})
