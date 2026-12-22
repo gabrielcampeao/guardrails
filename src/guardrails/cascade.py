@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from guardrails.classifiers import (
-    MultinomialSafetyClassifier,
+    SafetyClassifier,
     build_default_injection_classifier,
 )
 from guardrails.models import Action, Checkpoint, Finding, GuardrailDecision, Severity
@@ -42,14 +42,16 @@ class CascadeClassifierGuard:
     def __init__(
         self,
         *,
-        fast_classifier: MultinomialSafetyClassifier | None = None,
+        fast_classifier: SafetyClassifier | None = None,
         deep_judge: DeepJudgeCallable | None = None,
         low_safe_threshold: float = 0.32,
         high_block_threshold: float = 0.86,
     ) -> None:
         if not (0.0 <= low_safe_threshold < high_block_threshold <= 1.0):
             raise ValueError("Require 0.0 <= low_safe_threshold < high_block_threshold <= 1.0")
-        self.fast_classifier = fast_classifier or build_default_injection_classifier()
+        self.fast_classifier: SafetyClassifier = (
+            fast_classifier or build_default_injection_classifier()
+        )
         self.deep_judge = deep_judge
         self.low_safe_threshold = low_safe_threshold
         self.high_block_threshold = high_block_threshold

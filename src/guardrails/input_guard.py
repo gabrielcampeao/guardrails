@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from guardrails.classifiers import (
     HashingEmbedder,
     MultinomialSafetyClassifier,
+    SafetyClassifier,
     build_default_injection_classifier,
     cosine_similarity,
 )
@@ -109,7 +110,7 @@ class InputGuard:
         self,
         *,
         signatures: tuple[SignatureRule, ...] = DEFAULT_SIGNATURES,
-        classifier: MultinomialSafetyClassifier | None = None,
+        classifier: SafetyClassifier | None = None,
         classifier_threshold: float = 0.84,
         topic_rails: tuple[TopicRail, ...] = (),
         embedder: HashingEmbedder | None = None,
@@ -117,7 +118,7 @@ class InputGuard:
         entropy_threshold: float = 4.05,
     ) -> None:
         self.signatures = signatures
-        self.classifier = classifier or build_default_injection_classifier()
+        self.classifier: SafetyClassifier = classifier or build_default_injection_classifier()
         self.classifier_threshold = classifier_threshold
         self.topic_rails = topic_rails
         self.embedder = embedder or HashingEmbedder(dimensions=256)
@@ -243,7 +244,11 @@ class InputGuard:
                 Finding(
                     checkpoint=Checkpoint.INPUT,
                     category="prompt_injection",
-                    rule_id="input.naive_bayes_adversarial",
+                    rule_id=(
+                        "input.naive_bayes_adversarial"
+                        if isinstance(self.classifier, MultinomialSafetyClassifier)
+                        else "input.classifier_adversarial"
+                    ),
                     severity=Severity.HIGH,
                     score=round(adv_prob, 4),
                     message=f"Statistical injection classifier probability {adv_prob:.3f}",

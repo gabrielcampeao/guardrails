@@ -16,6 +16,7 @@ from guardrails.circuit_breaker import (
 from guardrails.classifiers import (
     HashingEmbedder,
     MultinomialSafetyClassifier,
+    SafetyClassifier,
     build_default_injection_classifier,
     cosine_similarity,
 )
@@ -104,6 +105,7 @@ __all__ = [
     "PipelineResult",
     "PipelineTrace",
     "PrivacyVault",
+    "SafetyClassifier",
     "SelfCheckReport",
     "Severity",
     "SignatureRule",
