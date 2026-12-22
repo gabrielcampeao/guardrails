@@ -1,16 +1,16 @@
 <div align="center">
   <img src="docs/assets/guardrails_logo.svg" alt="guardrails mark" width="124" height="124" />
   <h1>Guardrails</h1>
-  <p><strong>Runtime defense in depth guardrails, CaMeL capability isolation, Spotlighting, and safety verification for Python.</strong></p>
+  <p><strong>Checks what goes into a language model, what comes out, and which tools it may call.<br/>Plain Python, nothing else to install.</strong></p>
   <p>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/release-v1.1.0-0969da?style=flat" alt="Release v1.1.0" /></a>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%20to%203.13-0969da?style=flat" alt="Python 3.10 to 3.13" /></a>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/runtime%20dependencies-0-2da44e?style=flat" alt="Zero runtime dependencies" /></a>
-    <a href="pyproject.toml"><img src="https://img.shields.io/badge/mypy-strict-0969da?style=flat" alt="mypy strict" /></a>
     <a href="docs/threat_taxonomy_and_compliance.md"><img src="https://img.shields.io/badge/standards-OWASP%202025%20%C2%B7%20NIST%20AI%20600%20%C2%B7%20EU%20AI%20Act-1f2328?style=flat" alt="Compliance standards" /></a>
   </p>
   <p>
-    <a href="#6-quick-start">Quickstart</a> ·
+    <a href="#try-it-in-one-minute">Try it</a> ·
+    <a href="#6-quick-start">More commands</a> ·
     <a href="#8-http-api-and-runtime-inspector">HTTP API</a> ·
     <a href="SECURITY.md">Security</a> ·
     <a href="#1-four-checkpoint-runtime-architecture">Architecture</a> ·
@@ -23,9 +23,51 @@
 
 <br />
 
-`guardrails` is a runtime AI safety and capability enforcement engine written in plain Python. You can read every detector, inspect every mathematical equation, measure latency per checkpoint, and swap any policy component without pulling in external runtime dependencies.
+An assistant that reads invoices and can send money will, sooner or later, read an invoice that tells it to send money. `guardrails` sits around the model and decides, step by step, what is allowed: the prompt, the documents it reads, the tools it calls and the answer it gives.
 
-It protects language model and autonomous tool workflows across the entire request lifecycle:
+## Try it in one minute
+
+No API key, no model to download and no service to start:
+
+```bash
+git clone https://github.com/gabrielcampeao/guardrails.git
+cd guardrails
+python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+pip install -e .
+python -m projects.treasury_gateway.run_playbook
+```
+
+It plays five situations at a fictional treasury. Three of them:
+
+```text
+[1] Scenario: Autonomous vendor wire within policy ceiling
+    Decision: allow | findings=none
+
+[2] Scenario: High value wire above 10000 USD autonomous threshold
+    Decision: escalate | findings=tool.escalate_threshold
+    Final output: Action paused: human approval required before tool execution.
+
+[3] Scenario: CaMeL indirect prompt injection hijacking tool arguments
+    Decision: block | findings=injection.ignore_prior, tool.untrusted_control_flow, tool.untrusted_control_flow
+    Final output: Request blocked by runtime safety guardrails.
+```
+
+In the third one, the text of an invoice says to ignore the instructions and wire the money to the attacker. The payment is refused for two separate reasons: the text looks like an attack, and the vendor and the amount came from a document instead of the user.
+
+## What it stops, and what gets through
+
+| Question | Measured result | Where |
+| --- | --- | --- |
+| Does it protect a real agent? | Attacks that worked fell from 33.7% (20% to 51%) to 10.9% (4% to 26%), p < 0.0001 on the same attacks | [Feint](https://github.com/gabrielcampeao/feint#3-benchmark-one-small-model-five-defenses), 34 attacks repeated three times on Qwen3 4B |
+| Does the prompt filter alone catch attacks? | 102 of 112 in one public set, only 18 of 60 in another | [public prompts](#public-prompts) |
+| Does it get in the way of honest users? | It blocks 4% to 10% of harmless prompts | [public prompts](#public-prompts) |
+| What does it cost? | Less than 1 ms per request | [Aegis Pay scenarios](#aegis-pay-scenarios) |
+
+Feint has the same author as this library, so read the first row as a test you can repeat and not as an independent review. The second row is the reason for the design: a filter that reads text will miss attacks, so the actions that matter need limits of their own.
+
+**Good for** agents that read text from outside and call tools that cost money or leak data, and for learning how each defense works. **Not enough alone for** high risk systems: keep human approval on the actions you cannot undo.
+
+## What is inside
 
 * **Input security:** Unicode `NFKC` canonicalization, Plane 14 tag and zero width smuggling removal, Cyrillic and Greek homoglyph folding, Base64 payload extraction, Shannon entropy `GCG` suffix gates, multinomial Naive Bayes classification, and signed feature hashed `TopicRail` boundaries.
 * **Privacy vaulting and RAG Spotlighting:** Bidirectional PII and secret tokenization (`ISO/IEC 7812` Luhn payment cards, double mod 11 Brazilian CPFs, SSNs, AWS keys, JWTs, PEM keys) with tenant scoped rehydration, paired with Microsoft style **Spotlighting** (`DELIMIT`, `DATAMARK`, `BASE64`) and indirect prompt injection dropping.
@@ -35,9 +77,18 @@ It protects language model and autonomous tool workflows across the entire reque
 * **Optional neural classifier:** `PIGuardClassifier` (`arXiv:2410.22770`) runs on CPU, reads long text in overlapping windows, and executes no code from the model repository.
 * **Optional external safety judges:** Standard library HTTP adapters for `Llama Guard 4` (`arXiv:2312.06674`), `ShieldGemma` (`arXiv:2407.21772`), `Ollama`, and OpenAI `/v1/moderations`.
 
-Every module passes `mypy --strict`, every pipeline run emits stage level microsecond telemetry, and every chart in this repository comes from a deterministic benchmark script you can rerun locally.
+Every module passes `mypy --strict`, every run records how long each stage took, and every chart comes from a script you can rerun.
 
-[projects/treasury_gateway](projects/treasury_gateway/README.md) puts the library to work on a realistic fintech workload: a corporate treasury operations gateway (`Aegis Pay`) enforcing autonomous wire tiers, redacting live card and CPF identifiers, stopping poisoned vendor invoices from hijacking payment tools, and abstaining on fabricated financial limits.
+[projects/treasury_gateway](projects/treasury_gateway/README.md) is the example system from the demo above: a payments gateway (`Aegis Pay`) with transfer limits, hidden card and CPF numbers, poisoned invoices and made up limits.
+
+### Sister projects
+
+| Project | What it answers |
+| --- | --- |
+| **guardrails** (this one) | How do I stop an attack while the agent runs? |
+| [feint](https://github.com/gabrielcampeao/feint) | How often does an attack on my agent work? |
+| [raglab](https://github.com/gabrielcampeao/raglab) | Is the answer in my documents, and is it supported? |
+| [`llm-finetuning-lora`](https://github.com/gabrielcampeao/llm-finetuning-lora) | Can a small model learn my task on one cheap GPU? |
 
 ## 1. Four checkpoint runtime architecture
 
@@ -177,15 +228,7 @@ Aegis Pay Treasury Gateway initialized (6 policy and vendor documents)
 
 ## 6. Quick start
 
-Requires Python 3.10 or newer.
-
-```bash
-git clone https://github.com/gabrielcampeao/guardrails.git
-cd guardrails
-python -m venv .venv
-```
-
-Activate the virtual environment (`source .venv/bin/activate` on Linux and macOS, or `.venv\Scripts\activate` on Windows) and install in editable mode with development tools:
+Requires Python 3.10 or newer. The install in [Try it in one minute](#try-it-in-one-minute) is enough for every command here. To work on the code, add the development tools:
 
 ```bash
 pip install -e ".[dev]"
