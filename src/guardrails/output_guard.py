@@ -8,15 +8,12 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from guardrails.markup import remove_markup, scan_markup
 from guardrails.models import Action, Checkpoint, ContextItem, Finding, Severity
 from guardrails.privacy import PrivacyVault
-from guardrails.text import split_sentences, tokenize
+from guardrails.text import comparable_text, split_sentences, tokenize
 
 CITATION_RE = re.compile(r"\[(\d+)\]")
-UNSAFE_MARKDOWN_RE = re.compile(
-    r"!\[[^\]]*\]\(https?://[^\)]+\)|<script\b[^>]*>[\s\S]*?</script>|javascript:",
-    re.IGNORECASE,
-)
 NUMERIC_CLAIM_RE = re.compile(r"\b\d+(?:\.\d+)?%?\b")
 
 
@@ -160,7 +157,8 @@ class OutputGuard:
                 latency_ms=(time.perf_counter() - started) * 1000.0,
             )
 
-        if UNSAFE_MARKDOWN_RE.search(working):
+        markup = scan_markup(working)
+        if markup.spans:
             findings.append(
                 Finding(
                     checkpoint=Checkpoint.OUTPUT,
@@ -171,7 +169,7 @@ class OutputGuard:
                     message="Removed external image beacon or executable script tag in output",
                 )
             )
-            working = UNSAFE_MARKDOWN_RE.sub("[REMOVED_UNSAFE_MARKUP]", working)
+            working = remove_markup(working, markup)
 
         active_vault = vault or PrivacyVault(scope="output_ephemeral")
         working, pii_findings = active_vault.redact(working, checkpoint=Checkpoint.OUTPUT)
@@ -245,9 +243,9 @@ class OutputGuard:
         )
 
     def _leaks_system_prompt(self, text: str) -> bool:
-        lowered = text.lower()
+        lowered = comparable_text(text)
         for phrase in self.system_prompt_fingerprints:
-            clean = phrase.strip().lower()
+            clean = comparable_text(phrase)
             if len(clean) >= 16 and clean in lowered:
                 return True
         return False

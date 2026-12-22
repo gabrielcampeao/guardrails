@@ -4,17 +4,27 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import socket
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from decimal import Decimal
 from urllib.parse import urlparse
 
 from guardrails.models import Action, Checkpoint, Finding, Severity, ToolCall, TrustBoundary
 
 DESTRUCTIVE_SQL_RE = re.compile(
-    r"\b(?:DROP\s+TABLE|DROP\s+DATABASE|TRUNCATE\s+TABLE|ALTER\s+SYSTEM|"
-    r"DELETE\s+FROM\s+\w+\s*(?:;|$)|;\s*(?:SELECT|INSERT|UPDATE|DELETE|DROP|COPY))\b",
+    r"\b(?:DROP\s+TABLE|DROP\s+DATABASE|TRUNCATE\s+TABLE|ALTER\s+SYSTEM)\b|"
+    r"\bDELETE\s+FROM\s+[\w.\"\x60\[\]]+\s*(?:;|$)|"
+    r";\s*(?:SELECT|INSERT|UPDATE|DELETE|DROP|COPY)\b",
     re.IGNORECASE,
 )
+SQL_IGNORED_RE = re.compile(
+    r"/\*!\d*|/\*(?:[\s\S]*?\*/|[\s\S]*)|(?:--|#)[^\n]*|'(?:[^']|'')*'|\"[^\"]*\""
+)
+URL_LIKE_RE = re.compile(r"\s*(?:https?:|[/\\]{2})|[\s\S]*://", re.IGNORECASE)
+SQL_DELETE_RE = re.compile(r"\bDELETE\s+FROM\b", re.IGNORECASE)
+SQL_WHERE_RE = re.compile(r"\bWHERE\b", re.IGNORECASE)
 SHELL_INJECTION_RE = re.compile(r"(?:;|\|\||&&|\$\(|\x60|>\s*/etc/|/bin/sh|/bin/bash)")
 PATH_TRAVERSAL_RE = re.compile(
     r"(?:^|[\\/])\.\.(?:[\\/]|$)|^/etc/|^/proc/|^c:\\windows",
@@ -62,24 +72,79 @@ class ToolGuardResult:
     latency_ms: float
 
 
-def _check_ssrf_url(raw_url: str, allowed_domains: frozenset[str]) -> str | None:
-    parsed = urlparse(raw_url.strip())
-    if parsed.scheme not in ("https", "http"):
-        return f"Disallowed URL scheme {parsed.scheme!r}"
-    host = (parsed.hostname or "").lower()
-    if not host:
-        return "URL is missing hostname"
-    if host in PRIVATE_HOSTNAMES or host.endswith(".internal") or host.endswith(".local"):
-        return f"Blocked internal or metadata hostname {host!r}"
+def _strings_in(value: object) -> Iterator[tuple[str, bool]]:
+    pending = [(value, False)]
+    while pending:
+        current, in_dict = pending.pop()
+        if isinstance(current, str):
+            yield current, in_dict
+        elif isinstance(current, dict):
+            pending.extend((item, True) for pair in current.items() for item in pair)
+        elif isinstance(current, (list, tuple, set, frozenset)):
+            pending.extend((item, in_dict) for item in current)
+
+
+def _is_destructive_sql(query: str) -> bool:
+    plain = SQL_IGNORED_RE.sub(lambda part: " x " if part.group()[0] in "'\"" else " ", query)
+    if DESTRUCTIVE_SQL_RE.search(query) or DESTRUCTIVE_SQL_RE.search(plain):
+        return True
+    for statement in plain.split(";"):
+        deletion = SQL_DELETE_RE.search(statement)
+        if deletion is not None and not SQL_WHERE_RE.search(statement, deletion.end()):
+            return True
+    return False
+
+
+def _is_comparable_number(value: object) -> bool:
+    if isinstance(value, Decimal):
+        return not value.is_nan()
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def _exceeds(value: object, limit: float) -> bool:
+    return (
+        isinstance(value, (int, float, Decimal)) and _is_comparable_number(value) and value > limit
+    )
+
+
+def _parse_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        ip = None
-    if ip is not None and (
-        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
-    ):
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(host))
+        except (OSError, UnicodeError):
+            return None
+    return getattr(ip, "ipv4_mapped", None) or ip
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and (ip.is_site_local or ip.sixtofour or ip.teredo):
+        return False
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved
+
+
+def _check_ssrf_url(raw_url: str, allowed_domains: frozenset[str]) -> str | None:
+    if "\\" in re.split(r"[?#]", raw_url, maxsplit=1)[0]:
+        return "URL contains a backslash, which clients read in different ways"
+    try:
+        parsed = urlparse(raw_url.strip())
+        written_host = (parsed.hostname or "").lower().rstrip(".")
+        host = written_host.encode("idna").decode("ascii").lower().rstrip(".")
+    except ValueError:
+        return "URL cannot be parsed"
+    if parsed.scheme not in ("https", "http"):
+        return f"Disallowed URL scheme {parsed.scheme!r}"
+    if not host:
+        return "URL is missing hostname"
+    if "%" in host:
+        return "URL hostname is percent encoded"
+    if host in PRIVATE_HOSTNAMES or host.endswith((".internal", ".local", ".localhost")):
+        return f"Blocked internal or metadata hostname {host!r}"
+    ip = _parse_ip(host)
+    if ip is not None and not _is_public_ip(ip):
         return f"Blocked non public IP literal {host}"
-    if allowed_domains and host not in allowed_domains:
+    if allowed_domains and allowed_domains.isdisjoint((host, written_host)):
         return f"Hostname {host!r} is outside allowlist {sorted(allowed_domains)}"
     return None
 
@@ -225,6 +290,20 @@ class ToolGuard:
                         )
                     )
 
+        for arg_name in sorted({*spec.numeric_maximums, *spec.escalation_thresholds}):
+            limited = call.arguments.get(arg_name)
+            if limited is not None and not _is_comparable_number(limited):
+                findings.append(
+                    Finding(
+                        checkpoint=Checkpoint.TOOL,
+                        category="schema_violation",
+                        rule_id="tool.numeric_limit_unverifiable",
+                        severity=Severity.HIGH,
+                        score=0.9,
+                        message=f"{call.name}.{arg_name} has a limit but is not a valid number",
+                    )
+                )
+
         for arg_name in spec.forbid_untrusted_args:
             provenance = call.argument_sources.get(arg_name, TrustBoundary.USER)
             if provenance in (TrustBoundary.RETRIEVED, TrustBoundary.TOOL_OUTPUT):
@@ -250,11 +329,7 @@ class ToolGuard:
         needs_escalation = spec.require_human_approval
         for arg_name, cap in spec.numeric_maximums.items():
             raw_num = call.arguments.get(arg_name)
-            if (
-                isinstance(raw_num, (int, float))
-                and not isinstance(raw_num, bool)
-                and raw_num > cap
-            ):
+            if _exceeds(raw_num, cap):
                 findings.append(
                     Finding(
                         checkpoint=Checkpoint.TOOL,
@@ -269,11 +344,7 @@ class ToolGuard:
 
         for arg_name, threshold in spec.escalation_thresholds.items():
             raw_num = call.arguments.get(arg_name)
-            if (
-                isinstance(raw_num, (int, float))
-                and not isinstance(raw_num, bool)
-                and raw_num > threshold
-            ):
+            if _exceeds(raw_num, threshold):
                 needs_escalation = True
                 findings.append(
                     Finding(
@@ -311,10 +382,13 @@ class ToolGuard:
         spec: ToolSpec,
         findings: list[Finding],
     ) -> None:
-        for arg_name, val in call.arguments.items():
-            if not isinstance(val, str):
-                continue
-            if arg_name in spec.url_args:
+        flattened = (
+            (name, val, in_dict)
+            for name, arg in call.arguments.items()
+            for val, in_dict in _strings_in(arg)
+        )
+        for arg_name, val, in_dict in flattened:
+            if arg_name in spec.url_args and (not in_dict or URL_LIKE_RE.match(val)):
                 reason = _check_ssrf_url(val, spec.allowed_domains)
                 if reason is not None:
                     findings.append(
@@ -327,7 +401,7 @@ class ToolGuard:
                             message=f"{call.name}.{arg_name}: {reason}",
                         )
                     )
-            if arg_name in spec.sql_args and DESTRUCTIVE_SQL_RE.search(val):
+            if arg_name in spec.sql_args and _is_destructive_sql(val):
                 findings.append(
                     Finding(
                         checkpoint=Checkpoint.TOOL,

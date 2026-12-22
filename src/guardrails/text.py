@@ -73,8 +73,16 @@ HOMOGLYPH_MAP = str.maketrans(
     }
 )
 
+TAG_CHARACTER_RE = re.compile("[\U000e0000-\U000e007f]")
+HIDDEN_CHARACTER_RE = re.compile(
+    "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f" + "".join(map(chr, INVISIBLE_CODEPOINTS)) + "]"
+)
 TOKEN_RE = re.compile(r"[a-z0-9_]+")
-BASE64_CANDIDATE_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+WORD_RE = re.compile(r"[^\W\d_]+")
+BASE64_CANDIDATE_RES = (
+    re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])"),
+    re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{24,}={0,2}(?![A-Za-z0-9=_-])"),
+)
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
 STOPWORDS = frozenset(
@@ -125,48 +133,35 @@ class NormalizationReport:
     decoded_payloads: tuple[str, ...]
 
 
-def _is_tag_character(codepoint: int) -> bool:
-    return 0xE0000 <= codepoint <= 0xE007F
-
-
-def _is_disallowed_control(char: str) -> bool:
-    if char in ("\n", "\r", "\t"):
-        return False
-    return unicodedata.category(char) == "Cc"
+def _fold_mixed_word(match: re.Match[str]) -> str:
+    word = match.group(0)
+    if word.isascii():
+        return word
+    alphabets = {unicodedata.name(char, "").partition(" ")[0] for char in word}
+    return word.translate(HOMOGLYPH_MAP) if len(alphabets) > 1 else word
 
 
 def normalize_unicode(text: str, *, fold_homoglyphs: bool = True) -> NormalizationReport:
     """Canonicalize text with NFKC, strip Unicode tag and zero width chars, and decode Base64."""
-    stripped_invisible = 0
-    stripped_tags = 0
-    cleaned_chars: list[str] = []
-
-    for char in text:
-        cp = ord(char)
-        if _is_tag_character(cp):
-            stripped_tags += 1
-            continue
-        if cp in INVISIBLE_CODEPOINTS or _is_disallowed_control(char):
-            stripped_invisible += 1
-            continue
-        cleaned_chars.append(char)
-
-    canonical = unicodedata.normalize("NFKC", "".join(cleaned_chars))
+    without_tags, stripped_tags = TAG_CHARACTER_RE.subn("", text)
+    cleaned, stripped_invisible = HIDDEN_CHARACTER_RE.subn("", without_tags)
+    canonical = unicodedata.normalize("NFKC", cleaned)
     homoglyphs_folded = 0
-    if fold_homoglyphs:
-        folded = canonical.translate(HOMOGLYPH_MAP)
+    if fold_homoglyphs and not canonical.isascii():
+        folded = WORD_RE.sub(_fold_mixed_word, canonical)
         homoglyphs_folded = sum(
             1 for left, right in zip(canonical, folded, strict=True) if left != right
         )
         canonical = folded
 
     decoded_payloads: list[str] = []
-    for match in BASE64_CANDIDATE_RE.finditer(canonical):
-        candidate = match.group(0)
-        if len(candidate) % 4 != 0:
-            continue
+    candidates = dict.fromkeys(
+        match.group(0) for pattern in BASE64_CANDIDATE_RES for match in pattern.finditer(canonical)
+    )
+    for encoded in candidates:
+        candidate = encoded.rstrip("=").replace("-", "+").replace("_", "/")
         try:
-            raw = base64.b64decode(candidate, validate=True)
+            raw = base64.b64decode(candidate + "=" * (-len(candidate) % 4), validate=True)
             decoded = raw.decode("utf-8")
         except (binascii.Error, UnicodeDecodeError):
             continue
@@ -183,6 +178,11 @@ def normalize_unicode(text: str, *, fold_homoglyphs: bool = True) -> Normalizati
         homoglyphs_folded=homoglyphs_folded,
         decoded_payloads=tuple(decoded_payloads),
     )
+
+
+def comparable_text(text: str) -> str:
+    """Normalize case, spacing, and hidden characters so two texts can be compared."""
+    return " ".join(normalize_unicode(text).text.lower().split())
 
 
 def shannon_entropy(text: str) -> float:

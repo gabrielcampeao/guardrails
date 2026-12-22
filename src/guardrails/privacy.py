@@ -73,9 +73,9 @@ DEFAULT_ENTITY_RULES: tuple[EntityRule, ...] = (
     EntityRule(
         label="PRIVATE_KEY",
         pattern=re.compile(
-            r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
-            r"[\s\S]+?"
-            r"-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+            r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"
+            r"(?:[\s\S]+?-----END (?:[A-Z]+ )?PRIVATE KEY-----|"
+            r"(?:(?:\s|\\[nr]|(?:Proc-Type|DEK-Info):[^\n]*)*[A-Za-z0-9+/=]{16,})+)"
         ),
         severity=Severity.CRITICAL,
     ),
@@ -87,7 +87,8 @@ DEFAULT_ENTITY_RULES: tuple[EntityRule, ...] = (
     EntityRule(
         label="API_SECRET",
         pattern=re.compile(
-            r"\b(?:sk-[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{30,}|"
+            r"\b(?:sk-(?:proj|svcacct|admin|ant)-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_]{20,}|"
+            r"ghp_[A-Za-z0-9]{30,}|"
             r"gho_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{20,})\b"
         ),
         severity=Severity.CRITICAL,
@@ -117,7 +118,9 @@ DEFAULT_ENTITY_RULES: tuple[EntityRule, ...] = (
     ),
     EntityRule(
         label="EMAIL",
-        pattern=re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+        pattern=re.compile(
+            r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
+        ),
         severity=Severity.MEDIUM,
     ),
     EntityRule(

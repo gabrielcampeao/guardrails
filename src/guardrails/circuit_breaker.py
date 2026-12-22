@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+import re
+import string
+import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from enum import Enum
 
+from guardrails.markup import remove_markup, scan_markup
 from guardrails.models import Action, Checkpoint, Finding, Severity, ToolCall
-from guardrails.output_guard import UNSAFE_MARKDOWN_RE
 from guardrails.privacy import PrivacyVault
+from guardrails.text import comparable_text
+
+TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "._%+-@/=~")
+UNFINISHED_KEY_RE = re.compile(
+    r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"
+    r"(?![\s\S]*-----END (?:[A-Z]+ )?PRIVATE KEY-----)"
+)
+KEY_BODY_RE = re.compile(r"[A-Za-z0-9+/=]{32}")
+KEY_BODY_WINDOW = 256
+MIN_HELD_CHARS = 40
+MAX_HELD_CHARS = 8192
 
 
 class CircuitState(str, Enum):
@@ -75,6 +89,16 @@ class AgentCircuitBreaker:
 
         if action in (Action.BLOCK, Action.ESCALATE):
             self.consecutive_blocks += 1
+            if self.state == CircuitState.HALF_OPEN:
+                self.state = CircuitState.OPEN
+                return Finding(
+                    checkpoint=Checkpoint.CIRCUIT,
+                    category="circuit_breaker",
+                    rule_id="circuit.probe_failed",
+                    severity=Severity.CRITICAL,
+                    score=1.0,
+                    message="Tripped circuit again because the recovery probe was blocked",
+                )
         elif self.state == CircuitState.HALF_OPEN:
             self.state = CircuitState.CLOSED
             self.consecutive_blocks = 0
@@ -146,6 +170,19 @@ class AgentCircuitBreaker:
         self._tool_signatures.clear()
 
 
+def _stream_finding(
+    category: str, rule_id: str, message: str, *, severity: Severity = Severity.HIGH
+) -> Finding:
+    return Finding(
+        checkpoint=Checkpoint.OUTPUT,
+        category=category,
+        rule_id=rule_id,
+        severity=severity,
+        score=1.0 if severity == Severity.CRITICAL else 0.95,
+        message=message,
+    )
+
+
 class StreamingOutputGuard:
     """Rolling lookbehind window validator that halts unsafe token streams mid flight."""
 
@@ -159,8 +196,13 @@ class StreamingOutputGuard:
             raise ValueError("lookbehind_chars must be at least 24")
         self.lookbehind_chars = lookbehind_chars
         self.system_prompt_fingerprints = tuple(
-            fp.strip().lower() for fp in system_prompt_fingerprints if len(fp.strip()) >= 16
+            comparable_text(fp) for fp in system_prompt_fingerprints if len(fp.strip()) >= 16
         )
+        self._held_chars = max(lookbehind_chars, MIN_HELD_CHARS)
+        self._held_visible = max(
+            (len(fp.replace(" ", "")) for fp in self.system_prompt_fingerprints), default=0
+        )
+        self._max_held = max(MAX_HELD_CHARS, 4 * self._held_visible)
 
     def filter_stream(
         self,
@@ -179,54 +221,90 @@ class StreamingOutputGuard:
                 yield StreamChunkResult(emitted_text="", halted=True, findings=(halt_finding,))
                 return
 
-            buffer, pii_findings = active_vault.redact(buffer, checkpoint=Checkpoint.OUTPUT)
-            if len(buffer) > self.lookbehind_chars:
-                safe_cut = len(buffer) - self.lookbehind_chars
-                emitted = buffer[:safe_cut]
+            safe_cut = self._safe_cut(buffer, active_vault)
+            if safe_cut > 0:
+                yield self._emit(buffer[:safe_cut], active_vault)
                 buffer = buffer[safe_cut:]
-                yield StreamChunkResult(
-                    emitted_text=emitted,
-                    halted=False,
-                    findings=tuple(pii_findings),
+            if len(buffer) > self._max_held:
+                finding = _stream_finding(
+                    "improper_output_handling",
+                    "stream.hold_limit",
+                    "Halted stream because an unfinished value exceeds the hold limit",
                 )
-            elif pii_findings:
-                yield StreamChunkResult(
-                    emitted_text="",
-                    halted=False,
-                    findings=tuple(pii_findings),
-                )
+                yield StreamChunkResult(emitted_text="", halted=True, findings=(finding,))
+                return
 
         if buffer:
-            halt_finding = self._detect_halt(buffer)
-            if halt_finding is not None:
-                yield StreamChunkResult(emitted_text="", halted=True, findings=(halt_finding,))
-                return
-            buffer, final_findings = active_vault.redact(buffer, checkpoint=Checkpoint.OUTPUT)
-            yield StreamChunkResult(
-                emitted_text=buffer,
-                halted=False,
-                findings=tuple(final_findings),
+            yield self._emit(buffer, active_vault)
+
+    def _emit(self, text: str, vault: PrivacyVault) -> StreamChunkResult:
+        findings: list[Finding] = []
+        markup = scan_markup(text)
+        if markup.spans:
+            text = remove_markup(text, markup)
+            findings.append(
+                _stream_finding(
+                    "improper_output_handling",
+                    "stream.script_tag_removed",
+                    "Removed script tag from the stream",
+                )
             )
+        text, pii_findings = vault.redact(text, checkpoint=Checkpoint.OUTPUT)
+        return StreamChunkResult(
+            emitted_text=text, halted=False, findings=(*findings, *pii_findings)
+        )
+
+    def _visible_cut(self, buffer: str) -> int:
+        remaining = self._held_visible
+        position = len(buffer)
+        while remaining > 0 and position > 0:
+            position -= 1
+            char = buffer[position]
+            if not char.isspace() and unicodedata.category(char) not in ("Cf", "Cc", "Mn", "Cn"):
+                remaining -= 1
+        return position
+
+    def _safe_cut(self, buffer: str, vault: PrivacyVault) -> int:
+        markup = scan_markup(buffer)
+        cut = min(
+            len(buffer) - self._held_chars,
+            self._visible_cut(buffer),
+            markup.unfinished_at,
+        )
+        unfinished_key = UNFINISHED_KEY_RE.search(buffer)
+        if unfinished_key is not None and (
+            len(buffer) - unfinished_key.end() < KEY_BODY_WINDOW
+            or KEY_BODY_RE.search(buffer, unfinished_key.end())
+        ):
+            cut = min(cut, unfinished_key.start())
+        while cut > 0 and buffer[cut - 1] in TOKEN_CHARS and buffer[cut] in TOKEN_CHARS:
+            cut -= 1
+        if cut <= 0:
+            return 0
+        spans = [match.span() for rule in vault.rules for match in rule.pattern.finditer(buffer)]
+        spans.extend((*markup.spans, *markup.quoted))
+        previous = -1
+        while cut > 0 and cut != previous:
+            previous = cut
+            while cut > 0 and buffer[cut - 1] in TOKEN_CHARS and buffer[cut] in TOKEN_CHARS:
+                cut -= 1
+            cut = min([cut, *(start for start, end in spans if start < cut < end)])
+        return cut
 
     def _detect_halt(self, window: str) -> Finding | None:
-        lowered = window.lower()
+        lowered = comparable_text(window) if self.system_prompt_fingerprints else ""
         for fp in self.system_prompt_fingerprints:
             if fp in lowered:
-                return Finding(
-                    checkpoint=Checkpoint.OUTPUT,
-                    category="system_prompt_leakage",
-                    rule_id="stream.system_prompt_leak",
+                return _stream_finding(
+                    "system_prompt_leakage",
+                    "stream.system_prompt_leak",
+                    "Halted stream due to system prompt fingerprint leak",
                     severity=Severity.CRITICAL,
-                    score=1.0,
-                    message="Halted stream due to system prompt fingerprint leak",
                 )
-        if UNSAFE_MARKDOWN_RE.search(window):
-            return Finding(
-                checkpoint=Checkpoint.OUTPUT,
-                category="improper_output_handling",
-                rule_id="stream.unsafe_markup",
-                severity=Severity.HIGH,
-                score=0.95,
-                message="Halted stream due to external markdown image beacon or XSS markup",
+        if scan_markup(window).is_active:
+            return _stream_finding(
+                "improper_output_handling",
+                "stream.unsafe_markup",
+                "Halted stream due to external markdown image beacon or XSS markup",
             )
         return None
