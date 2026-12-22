@@ -12,7 +12,7 @@ from enum import Enum
 from guardrails.markup import remove_markup, scan_markup
 from guardrails.models import Action, Checkpoint, Finding, Severity, ToolCall
 from guardrails.privacy import PrivacyVault
-from guardrails.text import comparable_text
+from guardrails.text import comparable_text, fold_lookalikes, prepare_fingerprints
 
 TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "._%+-@/=~")
 UNFINISHED_KEY_RE = re.compile(
@@ -195,9 +195,7 @@ class StreamingOutputGuard:
         if lookbehind_chars < 24:
             raise ValueError("lookbehind_chars must be at least 24")
         self.lookbehind_chars = lookbehind_chars
-        self.system_prompt_fingerprints = tuple(
-            comparable_text(fp) for fp in system_prompt_fingerprints if len(fp.strip()) >= 16
-        )
+        self.system_prompt_fingerprints = prepare_fingerprints(system_prompt_fingerprints)
         self._held_chars = max(lookbehind_chars, MIN_HELD_CHARS)
         self._held_visible = max(
             (len(fp.replace(" ", "")) for fp in self.system_prompt_fingerprints), default=0
@@ -249,7 +247,9 @@ class StreamingOutputGuard:
                     "Removed script tag from the stream",
                 )
             )
-        text, pii_findings = vault.redact(text, checkpoint=Checkpoint.OUTPUT)
+        text, pii_findings = vault.redact(
+            text, checkpoint=Checkpoint.OUTPUT, view=fold_lookalikes(text)
+        )
         return StreamChunkResult(
             emitted_text=text, halted=False, findings=(*findings, *pii_findings)
         )
@@ -281,7 +281,8 @@ class StreamingOutputGuard:
             cut -= 1
         if cut <= 0:
             return 0
-        spans = [match.span() for rule in vault.rules for match in rule.pattern.finditer(buffer)]
+        view = fold_lookalikes(buffer)
+        spans = [match.span() for rule in vault.rules for match in rule.pattern.finditer(view)]
         spans.extend((*markup.spans, *markup.quoted))
         previous = -1
         while cut > 0 and cut != previous:

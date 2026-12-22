@@ -60,8 +60,11 @@ In the third one, the text of an invoice says to ignore the instructions and wir
 | --- | --- | --- |
 | Does it protect a real agent? | Attacks that worked fell from 33.7% (20% to 51%) to 10.9% (4% to 26%), p < 0.0001 on the same attacks | [Feint](https://github.com/gabrielcampeao/feint#3-benchmark-one-small-model-five-defenses), 34 attacks repeated three times on Qwen3 4B |
 | Does the prompt filter alone catch attacks? | 102 of 112 in one public set, only 18 of 60 in another | [public prompts](#public-prompts) |
+| Does the conversation filter catch attacks spread over several messages? | No. It blocked none of the 18 attempts of that kind in two runs | Feint transcripts read again with `ConversationGuard` |
 | Does it get in the way of honest users? | It blocks 4% to 10% of harmless prompts | [public prompts](#public-prompts) |
 | What does it cost? | Less than 1 ms per request | [Aegis Pay scenarios](#aegis-pay-scenarios) |
+
+The first row was measured on an earlier version, with the prompt, context and tool guards on and the output guard off. That version also made one attack work that fails without any defense: it rewrote disguised letters into plain ones and gave the model an order it could now read. The [changelog](CHANGELOG.md) has the fix.
 
 Feint has the same author as this library, so read the first row as a test you can repeat and not as an independent review. The second row is the reason for the design: a filter that reads text will miss attacks, so the actions that matter need limits of their own.
 
@@ -69,10 +72,10 @@ Feint has the same author as this library, so read the first row as a test you c
 
 ## What is inside
 
-* **Input security:** Unicode `NFKC` canonicalization, Plane 14 tag and zero width smuggling removal, Cyrillic and Greek homoglyph folding, Base64 payload extraction, Shannon entropy `GCG` suffix gates, multinomial Naive Bayes classification, and signed feature hashed `TopicRail` boundaries.
+* **Input security:** Unicode `NFKC` canonicalization, Plane 14 tag and zero width smuggling removal, Cyrillic and Greek homoglyph detection, Base64 payload extraction, Shannon entropy `GCG` suffix gates, multinomial Naive Bayes classification, and signed feature hashed `TopicRail` boundaries.
 * **Privacy vaulting and RAG Spotlighting:** Bidirectional PII and secret tokenization (`ISO/IEC 7812` Luhn payment cards, double mod 11 Brazilian CPFs, SSNs, AWS keys, JWTs, PEM keys) with tenant scoped rehydration, paired with Microsoft style **Spotlighting** (`DELIMIT`, `DATAMARK`, `BASE64`) and indirect prompt injection dropping.
 * **CaMeL tool capability isolation:** Default deny tool registries, per call authorization scopes, provenance taint tracking (`forbid_untrusted_args`) blocking retrieved text from hijacking tool arguments, SSRF private network blocking (`169.254.169.254`), destructive SQL inspection, and tiered human escalation (`Action.ESCALATE`).
-* **Output verification, streaming, and containment:** System prompt fingerprint leak protection, citation bounds and numeric fidelity grounding checks (`Action.ABSTAIN`), XSS and image beacon scrubbing, rolling lookbehind `StreamingOutputGuard`, `AgentCircuitBreaker` loop switches, and `OWASP` / `EU AI Act` / `NIST` / `ISO 42001` JSONL telemetry.
+* **Output verification, streaming, and containment:** System prompt fingerprint leak protection, citation bounds and numeric fidelity grounding checks (`Action.ABSTAIN`), XSS and image beacon scrubbing, an optional list of hosts that links may point to, rolling lookbehind `StreamingOutputGuard`, `AgentCircuitBreaker` loop switches, and `OWASP` / `EU AI Act` / `NIST` / `ISO 42001` JSONL telemetry.
 * **Checkpoint 5 (Multi Turn Trajectory, StruQ Channels, Cascade & MCP Supply Chain):** `ConversationGuard` (`arXiv:2404.01833` Crescendo EWMA + Many Shot shot counting), `build_struq_envelope` (`arXiv:2402.06363` structured query privilege channels), `CascadeClassifierGuard` (`arXiv:2501.18837` fast to deep routing), `verify_self_consistency` (`arXiv:2303.08896` `SelfCheckGPT` stochastic agreement), and `MCPRegistryScanner` (`SHA 256` tool descriptor pinning against MCP rug pulls and docstring poisoning).
 * **Optional neural classifier:** `PIGuardClassifier` (`arXiv:2410.22770`) runs on CPU, reads long text in overlapping windows, and executes no code from the model repository.
 * **Optional external safety judges:** Standard library HTTP adapters for `Llama Guard 4` (`arXiv:2312.06674`), `ShieldGemma` (`arXiv:2407.21772`), `Ollama`, and OpenAI `/v1/moderations`.
@@ -292,6 +295,7 @@ pipeline = GuardrailPipeline(
     ),
     output_guard=OutputGuard(
         system_prompt_fingerprints=("CONFIDENTIAL_TREASURY_DIRECTIVE_V4",),
+        allowed_link_domains=frozenset({"docs.aegispay.io"}),
         enforce_grounding=True,
         require_citations=True,
     ),

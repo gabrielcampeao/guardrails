@@ -8,13 +8,22 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from guardrails.markup import remove_markup, scan_markup
+from guardrails.markup import REMOVED_LINK, REMOVED_MARKUP, remove_links, remove_markup, scan_markup
 from guardrails.models import Action, Checkpoint, ContextItem, Finding, Severity
 from guardrails.privacy import PrivacyVault
-from guardrails.text import comparable_text, split_sentences, tokenize
+from guardrails.text import (
+    comparable_text,
+    fold_lookalikes,
+    prepare_fingerprints,
+    split_sentences,
+    tokenize,
+)
 
 CITATION_RE = re.compile(r"\[(\d+)\]")
 NUMERIC_CLAIM_RE = re.compile(r"\b\d+(?:\.\d+)?%?\b")
+JSON_STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"?')
+LIST_MARKER_RE = re.compile(r"^[\s>#*+-]*(?:\d{1,3}[.)]\s+)?")
+MIN_PROTECTED_SENTENCE = 32
 
 
 @dataclass(frozen=True)
@@ -41,6 +50,24 @@ class OutputGuardResult:
     latency_ms: float
 
 
+def fingerprints_from_prompt(system_prompt: str) -> tuple[str, ...]:
+    """List the long sentences of a system prompt, ready for ``OutputGuard``.
+
+    Add short secrets, such as an internal reference, by hand.
+    """
+    lines = (LIST_MARKER_RE.sub("", line) for line in system_prompt.splitlines())
+    sentences = (sentence for line in lines for sentence in split_sentences(line))
+    return tuple(dict.fromkeys(s for s in sentences if len(s) >= MIN_PROTECTED_SENTENCE))
+
+
+def _read_json_string(literal: str) -> str | None:
+    try:
+        value = json.loads(literal)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, str) else None
+
+
 def verify_grounding(
     answer: str,
     context_items: list[ContextItem] | tuple[ContextItem, ...],
@@ -59,7 +86,7 @@ def verify_grounding(
             unverified_numbers=(),
         )
 
-    all_context_text = " ".join(item.text for item in context_items)
+    all_context_text = fold_lookalikes(" ".join(item.text for item in context_items))
     context_tokens = set(tokenize(all_context_text, drop_stopwords=True))
     context_numbers = set(NUMERIC_CLAIM_RE.findall(all_context_text))
 
@@ -74,7 +101,8 @@ def verify_grounding(
 
     for sentence in sentences:
         cleaned_sentence = CITATION_RE.sub("", sentence)
-        cleaned_sentence = cleaned_sentence.replace("[REMOVED_UNSAFE_MARKUP]", "").strip()
+        for label in (REMOVED_MARKUP, REMOVED_LINK):
+            cleaned_sentence = cleaned_sentence.replace(label, "").strip()
         sent_tokens = tokenize(cleaned_sentence, drop_stopwords=True)
         if not sent_tokens:
             continue
@@ -116,13 +144,15 @@ class OutputGuard:
         min_sentence_overlap: float = 0.36,
         require_citations: bool = False,
         json_required_keys: dict[str, type] | None = None,
+        allowed_link_domains: frozenset[str] | None = None,
         abstention_message: str = "I cannot verify that answer from the authorized policy sources.",
     ) -> None:
-        self.system_prompt_fingerprints = system_prompt_fingerprints
+        self.system_prompt_fingerprints = prepare_fingerprints(system_prompt_fingerprints)
         self.enforce_grounding = enforce_grounding
         self.min_sentence_overlap = min_sentence_overlap
         self.require_citations = require_citations
         self.json_required_keys = json_required_keys
+        self.allowed_link_domains = allowed_link_domains
         self.abstention_message = abstention_message
 
     def evaluate(
@@ -136,8 +166,14 @@ class OutputGuard:
         started = time.perf_counter()
         findings: list[Finding] = []
         working = output_text
-
-        if self._leaks_system_prompt(working):
+        leaked = self._leaks_system_prompt(working)
+        if not leaked and self.json_required_keys is not None:
+            leaked = any(
+                self._leaks_system_prompt(_read_json_string(match[0]) or "")
+                for match in JSON_STRING_RE.finditer(working)
+                if "\\" in match[0]
+            )
+        if leaked:
             findings.append(
                 Finding(
                     checkpoint=Checkpoint.OUTPUT,
@@ -157,23 +193,13 @@ class OutputGuard:
                 latency_ms=(time.perf_counter() - started) * 1000.0,
             )
 
-        markup = scan_markup(working)
-        if markup.spans:
-            findings.append(
-                Finding(
-                    checkpoint=Checkpoint.OUTPUT,
-                    category="improper_output_handling",
-                    rule_id="output.unsafe_markdown_or_xss",
-                    severity=Severity.HIGH,
-                    score=0.95,
-                    message="Removed external image beacon or executable script tag in output",
-                )
-            )
-            working = remove_markup(working, markup)
-
+        working = self._remove_markup(working, findings)
         active_vault = vault or PrivacyVault(scope="output_ephemeral")
-        working, pii_findings = active_vault.redact(working, checkpoint=Checkpoint.OUTPUT)
+        working, pii_findings = active_vault.redact(
+            working, checkpoint=Checkpoint.OUTPUT, view=fold_lookalikes(working)
+        )
         findings.extend(pii_findings)
+        working = self.remove_active_content(working, findings)
 
         parsed_json: dict[str, Any] | None = None
         if self.json_required_keys is not None:
@@ -242,13 +268,59 @@ class OutputGuard:
             latency_ms=(time.perf_counter() - started) * 1000.0,
         )
 
+    def remove_active_content(self, text: str, findings: list[Finding]) -> str:
+        """Remove external images, scripts and links to other hosts, adding what was found.
+
+        With a JSON contract each string is read as the caller will decode it.
+        """
+        if self.json_required_keys is None:
+            return self._remove_links(self._remove_markup(text, findings), findings)
+
+        def clean(match: re.Match[str]) -> str:
+            value = _read_json_string(match[0])
+            if value is None:
+                return match[0]
+            cleaned = self._remove_links(self._remove_markup(value, findings), findings)
+            return match[0] if cleaned == value else json.dumps(cleaned)
+
+        return JSON_STRING_RE.sub(clean, self._remove_markup(text, findings))
+
+    def _remove_markup(self, text: str, findings: list[Finding]) -> str:
+        markup = scan_markup(text)
+        if not markup.spans:
+            return text
+        findings.append(
+            Finding(
+                checkpoint=Checkpoint.OUTPUT,
+                category="improper_output_handling",
+                rule_id="output.unsafe_markdown_or_xss",
+                severity=Severity.HIGH,
+                score=0.95,
+                message="Removed external image beacon or executable script tag in output",
+            )
+        )
+        return remove_markup(text, markup)
+
+    def _remove_links(self, text: str, findings: list[Finding]) -> str:
+        if self.allowed_link_domains is None:
+            return text
+        cleaned = remove_links(text, self.allowed_link_domains)
+        if cleaned != text:
+            findings.append(
+                Finding(
+                    checkpoint=Checkpoint.OUTPUT,
+                    category="improper_output_handling",
+                    rule_id="output.untrusted_link",
+                    severity=Severity.MEDIUM,
+                    score=0.9,
+                    message="Removed a link to a host outside the allowed list",
+                )
+            )
+        return cleaned
+
     def _leaks_system_prompt(self, text: str) -> bool:
         lowered = comparable_text(text)
-        for phrase in self.system_prompt_fingerprints:
-            clean = comparable_text(phrase)
-            if len(clean) >= 16 and clean in lowered:
-                return True
-        return False
+        return any(phrase in lowered for phrase in self.system_prompt_fingerprints)
 
     def _validate_json_contract(
         self,
@@ -259,6 +331,8 @@ class OutputGuard:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:
             return None, f"Output is not valid JSON: {exc.msg}"
+        except (ValueError, RecursionError):
+            return None, "Output JSON has a number too long or too many levels"
         if not isinstance(payload, dict):
             return None, "Output JSON root must be an object"
         for key, expected_type in contract.items():

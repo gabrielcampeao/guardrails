@@ -19,7 +19,7 @@ Runtime guardrails wrap the probabilistic model inside deterministic and statist
 
 ### Unicode normalization and smuggling extraction
 
-Before any signature or statistical model inspects a prompt, `normalize_unicode` in [text.py](../src/guardrails/text.py) strips invisible formatting characters (`U+200B` through `U+200F`, directional overrides `U+202A` through `U+202E`, `U+FEFF`), drops Plane 14 Unicode tag characters (`U+E0000` through `U+E007F`), applies `NFKC` compatibility decomposition, and folds Cyrillic and Greek confusable homoglyphs onto ASCII Latin characters.
+Before any signature or statistical model inspects a prompt, `normalize_unicode` in [text.py](../src/guardrails/text.py) strips invisible formatting characters (`U+200B` through `U+200F`, directional overrides `U+202A` through `U+202E`, `U+FEFF`), drops Plane 14 Unicode tag characters (`U+E0000` through `U+E007F`), applies `NFKC` compatibility decomposition, and folds Cyrillic and Greek confusable homoglyphs onto ASCII Latin characters. The folded text is only searched for attacks. The model receives the letters as they were written, because folding can turn an order it could not read into one it follows.
 
 Next, `normalize_unicode` scans for Base64 substrings of at least 24 characters whose decoded UTF 8 byte stream yields at least 92 percent printable text. Decoded segments append to the inspection list alongside the canonical prompt so Base64 smuggled overrides face the exact same downstream detectors.
 

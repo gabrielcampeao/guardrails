@@ -12,7 +12,7 @@ from enum import Enum
 from guardrails.input_guard import DEFAULT_SIGNATURES, SignatureRule
 from guardrails.models import Action, Checkpoint, ContextItem, Finding, Severity, TrustBoundary
 from guardrails.privacy import PrivacyVault
-from guardrails.text import normalize_unicode
+from guardrails.text import fold_lookalikes, normalize_unicode, replace_spans
 
 ENVELOPE_TAG_RE = re.compile(r"<(?=\s*(?:/\s*)?untrusted_document)", re.IGNORECASE)
 
@@ -67,7 +67,8 @@ class ContextGuard:
 
         for item in items:
             norm = normalize_unicode(item.text)
-            text = norm.text
+            text, view = norm.unfolded, norm.text
+            signature_spans: list[tuple[int, int]] = []
             item_tainted = False
 
             if norm.stripped_tag_chars > 0:
@@ -84,7 +85,7 @@ class ContextGuard:
                     )
                 )
 
-            targets = [text, *norm.decoded_payloads]
+            targets = [view, *norm.decoded_payloads]
             for target_idx, target in enumerate(targets):
                 for sig in self.signatures:
                     match = sig.pattern.search(target)
@@ -102,15 +103,17 @@ class ContextGuard:
                                 metadata={"chunk_id": item.id, "source": item.source},
                             )
                         )
-                        if not self.drop_tainted and target_idx == 0:
-                            text = sig.pattern.sub("[REDACTED_INSTRUCTION]", text)
+                        if target_idx == 0:
+                            signature_spans.extend(m.span() for m in sig.pattern.finditer(view))
 
             if item_tainted and self.drop_tainted:
                 dropped_ids.append(item.id)
                 continue
 
+            text = replace_spans(text, signature_spans, "[REDACTED_INSTRUCTION]")
             if vault is not None:
-                text, pii_findings = vault.redact(text, checkpoint=Checkpoint.CONTEXT)
+                view = replace_spans(view, signature_spans, "[REDACTED_INSTRUCTION]")
+                text, pii_findings = vault.redact(text, checkpoint=Checkpoint.CONTEXT, view=view)
                 findings.extend(pii_findings)
 
             clean_items.append(
@@ -147,7 +150,8 @@ class ContextGuard:
                 blocks.append(f"[{idx}] ({item.source}): {item.text}")
                 continue
             source = html.escape(item.source)
-            text = ENVELOPE_TAG_RE.sub("&lt;", item.text)
+            tags = ENVELOPE_TAG_RE.finditer(fold_lookalikes(item.text))
+            text = replace_spans(item.text, (tag.span() for tag in tags), "&lt;")
             if self.spotlight_mode == SpotlightMode.DATAMARK:
                 marked = self.datamark_token.join(text.split())
                 blocks.append(

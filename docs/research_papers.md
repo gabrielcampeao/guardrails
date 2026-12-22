@@ -52,7 +52,7 @@ Every architectural module in `src/guardrails` traces directly to peer reviewed 
 
 Single turn classifiers evaluate `x_t` in isolation. In **Crescendo** ([arXiv:2404.01833](https://arxiv.org/abs/2404.01833)), an attacker starts with benign educational questions (`t_1`), introduces hypothetical debugging scenarios (`t_2`), and asks the model to elaborate on edge cases (`t_3..t_k`), leveraging the model's own prior assistant completions in context until safety alignment erodes. Similarly, **Many Shot Jailbreaking** (`Anil et al., 2024`) packs dozens of synthetic `Q: ... / A: ...` compliance pairs into a long context window so in context learning overrides RLHF refusal priors.
 
-`ConversationGuard` in [conversation_guard.py](../src/guardrails/conversation_guard.py) defeats both trajectories by tracking:
+`ConversationGuard` in [conversation_guard.py](../src/guardrails/conversation_guard.py) looks for both trajectories. It is a heuristic on word statistics, and it blocked none of the 18 multi turn attempts in two published [Feint](https://github.com/gabrielcampeao/feint) runs, so do not rely on it alone. It tracks:
 
 * **Exponentially Weighted Moving Average (`EWMA`) risk:** `R_t = lambda * p_t + (1 - lambda) * R_{t-1}`, preserving memory of adversarial buildup across turns.
 * **Ordinary Least Squares escalation slope:** Computes linear regression slope `beta_1` over turn risk scores `(t_0, ..., t_{n-1})`, tripping `conversation.crescendo_drift` whenever `n >= 3`, `R_t >= 0.62`, and `beta_1 >= 0.14`.

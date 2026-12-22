@@ -88,6 +88,7 @@ DEFAULT_ENTITY_RULES: tuple[EntityRule, ...] = (
         label="API_SECRET",
         pattern=re.compile(
             r"\b(?:sk-(?:proj|svcacct|admin|ant)-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_]{20,}|"
+            r"sk-(?:[a-z0-9]{2,12}-){1,2}[A-Za-z0-9]{20,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|"
             r"ghp_[A-Za-z0-9]{30,}|"
             r"gho_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{20,})\b"
         ),
@@ -155,17 +156,25 @@ class PrivacyVault:
         text: str,
         *,
         checkpoint: Checkpoint = Checkpoint.INPUT,
+        view: str | None = None,
     ) -> tuple[str, list[Finding]]:
-        """Replace sensitive entities with deterministic scoped placeholders."""
+        """Replace sensitive entities with deterministic scoped placeholders.
+
+        ``view`` is a cleaned copy of ``text`` with the same length. Values are found in the view
+        and cut out of the text, so lookalike letters cannot hide them.
+        """
+        searched = text if view is None else view
+        if len(searched) != len(text):
+            raise ValueError("view must have the same length as text")
         candidates: list[tuple[int, int, EntityRule, str]] = []
         for rule in self.rules:
-            for match in rule.pattern.finditer(text):
+            for match in rule.pattern.finditer(searched):
                 raw_val = match.group(0).strip()
                 if rule.validator is not None and not rule.validator(raw_val):
                     continue
                 start = match.start() + (len(match.group(0)) - len(match.group(0).lstrip()))
                 end = start + len(raw_val)
-                candidates.append((start, end, rule, raw_val))
+                candidates.append((start, end, rule, text[start:end]))
 
         candidates.sort(key=lambda item: (item[0], -(item[1] - item[0])))
         accepted: list[tuple[int, int, EntityRule, str]] = []

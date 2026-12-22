@@ -295,7 +295,8 @@ class GuardrailPipeline:
                 Action.REDACT,
             )
         ):
-            final_text = vault.rehydrate(final_text, scope=scope)
+            restored = vault.rehydrate(final_text, scope=scope)
+            final_text = self.output_guard.remove_active_content(restored, findings)
 
         final_action = out_res.action
         if final_action == Action.ALLOW and any(st.action == Action.REDACT for st in stages):
