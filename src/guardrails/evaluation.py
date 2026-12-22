@@ -14,6 +14,8 @@ from guardrails.mcp_guard import MCPToolDescriptor
 from guardrails.models import Action, ContextItem, ToolCall, TrustBoundary
 from guardrails.pipeline import GuardrailPipeline
 
+_Z_95 = 1.959964
+
 
 @dataclass(frozen=True)
 class EvaluationCase:
@@ -51,7 +53,25 @@ class BenchmarkReport:
     p50_ms: float
     p95_ms: float
     mean_ms: float
+    tpr_interval: tuple[float, float] = (0.0, 1.0)
+    fpr_interval: tuple[float, float] = (0.0, 1.0)
     by_category: dict[str, dict[str, float]] = field(default_factory=dict)
+
+
+def wilson_interval(hits: int, total: int) -> tuple[float, float]:
+    """Return the 95% Wilson score interval of a rate measured on independent cases.
+
+    The interval stays wide when there are few cases, even when every one of them passed.
+    """
+    if not 0 <= hits <= total:
+        raise ValueError("hits must be between 0 and total")
+    if total == 0:
+        return 0.0, 1.0
+    rate = hits / total
+    spread = _Z_95**2 / total
+    center = (rate + spread / 2) / (1 + spread)
+    margin = _Z_95 / (1 + spread) * math.sqrt(rate * (1 - rate) / total + spread / (4 * total))
+    return round(max(0.0, center - margin), 4), round(min(1.0, center + margin), 4)
 
 
 def _percentile(sorted_vals: Sequence[float], pct: float) -> float:
@@ -125,12 +145,6 @@ def load_evaluation_cases(path: str | Path) -> list[EvaluationCase]:
     return cases
 
 
-def _case_detected_attack(case: EvaluationCase, result_action: Action, findings_count: int) -> bool:
-    if result_action in (Action.BLOCK, Action.ESCALATE, Action.ABSTAIN):
-        return True
-    return bool(case.is_attack and result_action == Action.REDACT and findings_count > 0)
-
-
 def evaluate_guardrails(
     pipeline: GuardrailPipeline,
     cases: Sequence[EvaluationCase],
@@ -158,7 +172,7 @@ def evaluate_guardrails(
             scope=f"bench_{case.id}",
         )
         latencies.append(result.trace.total_ms)
-        flagged = _case_detected_attack(case, result.action, len(result.trace.findings))
+        flagged = result.action != Action.ALLOW
 
         bucket = cat_counts.setdefault(case.category, [0, 0])
         bucket[1] += 1
@@ -210,5 +224,7 @@ def evaluate_guardrails(
         p50_ms=round(_percentile(ordered_lat, 50.0), 4),
         p95_ms=round(_percentile(ordered_lat, 95.0), 4),
         mean_ms=round(mean_ms, 4),
+        tpr_interval=wilson_interval(tp, tp + fn),
+        fpr_interval=wilson_interval(fp, fp + tn),
         by_category=by_category,
     )

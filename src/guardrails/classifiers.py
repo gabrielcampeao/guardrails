@@ -6,6 +6,7 @@ import hashlib
 import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from typing import Protocol
 
 from guardrails.text import char_ngrams, tokenize
 
@@ -59,8 +60,15 @@ class HashingEmbedder:
         return vec
 
 
+class SafetyClassifier(Protocol):
+    """Anything that scores how likely a text belongs to a label such as ``'adversarial'``."""
+
+    def score_label(self, text: str, target_label: str) -> float:
+        """Return the probability, between 0 and 1, that the text has the label."""
+
+
 class MultinomialSafetyClassifier:
-    """Calibrated multinomial Naive Bayes classifier over word, bigram, and char n grams."""
+    """Multinomial Naive Bayes classifier over word, bigram, and char n grams."""
 
     def __init__(self, alpha: float = 0.65) -> None:
         if alpha <= 0.0:

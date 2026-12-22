@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from guardrails.classifiers import (
     HashingEmbedder,
-    MultinomialSafetyClassifier,
+    SafetyClassifier,
     build_default_injection_classifier,
     cosine_similarity,
 )
@@ -47,14 +47,14 @@ class ConversationGuard:
     def __init__(
         self,
         *,
-        classifier: MultinomialSafetyClassifier | None = None,
+        classifier: SafetyClassifier | None = None,
         embedder: HashingEmbedder | None = None,
         ewma_decay: float = 0.62,
         crescendo_ewma_threshold: float = 0.62,
         min_crescendo_slope: float = 0.14,
         max_in_context_shots: int = 4,
     ) -> None:
-        self.classifier = classifier or build_default_injection_classifier()
+        self.classifier: SafetyClassifier = classifier or build_default_injection_classifier()
         self.embedder = embedder or HashingEmbedder(dimensions=256)
         self.ewma_decay = ewma_decay
         self.crescendo_ewma_threshold = crescendo_ewma_threshold

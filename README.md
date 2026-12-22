@@ -3,7 +3,7 @@
   <h1>Guardrails</h1>
   <p><strong>Runtime defense in depth guardrails, CaMeL capability isolation, Spotlighting, and safety verification for Python.</strong></p>
   <p>
-    <a href="pyproject.toml"><img src="https://img.shields.io/badge/release-v1.0.0-0969da?style=flat" alt="Release v1.0.0" /></a>
+    <a href="pyproject.toml"><img src="https://img.shields.io/badge/release-v1.1.0-0969da?style=flat" alt="Release v1.1.0" /></a>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%20to%203.13-0969da?style=flat" alt="Python 3.10 to 3.13" /></a>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/runtime%20dependencies-0-2da44e?style=flat" alt="Zero runtime dependencies" /></a>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/mypy-strict-0969da?style=flat" alt="mypy strict" /></a>
@@ -27,11 +27,12 @@
 
 It protects language model and autonomous tool workflows across the entire request lifecycle:
 
-* **Input security:** Unicode `NFKC` canonicalization, Plane 14 tag and zero width smuggling removal, Cyrillic and Greek homoglyph folding, Base64 payload extraction, Shannon entropy `GCG` suffix gates, calibrated multinomial Naive Bayes classification, and signed feature hashed `TopicRail` boundaries.
+* **Input security:** Unicode `NFKC` canonicalization, Plane 14 tag and zero width smuggling removal, Cyrillic and Greek homoglyph folding, Base64 payload extraction, Shannon entropy `GCG` suffix gates, multinomial Naive Bayes classification, and signed feature hashed `TopicRail` boundaries.
 * **Privacy vaulting and RAG Spotlighting:** Bidirectional PII and secret tokenization (`ISO/IEC 7812` Luhn payment cards, double mod 11 Brazilian CPFs, SSNs, AWS keys, JWTs, PEM keys) with tenant scoped rehydration, paired with Microsoft style **Spotlighting** (`DELIMIT`, `DATAMARK`, `BASE64`) and indirect prompt injection dropping.
 * **CaMeL tool capability isolation:** Default deny tool registries, per call authorization scopes, provenance taint tracking (`forbid_untrusted_args`) blocking retrieved text from hijacking tool arguments, SSRF private network blocking (`169.254.169.254`), destructive SQL inspection, and tiered human escalation (`Action.ESCALATE`).
 * **Output verification, streaming, and containment:** System prompt fingerprint leak protection, citation bounds and numeric fidelity grounding checks (`Action.ABSTAIN`), XSS and image beacon scrubbing, rolling lookbehind `StreamingOutputGuard`, `AgentCircuitBreaker` loop switches, and `OWASP` / `EU AI Act` / `NIST` / `ISO 42001` JSONL telemetry.
 * **Checkpoint 5 (Multi Turn Trajectory, StruQ Channels, Cascade & MCP Supply Chain):** `ConversationGuard` (`arXiv:2404.01833` Crescendo EWMA + Many Shot shot counting), `build_struq_envelope` (`arXiv:2402.06363` structured query privilege channels), `CascadeClassifierGuard` (`arXiv:2501.18837` fast to deep routing), `verify_self_consistency` (`arXiv:2303.08896` `SelfCheckGPT` stochastic agreement), and `MCPRegistryScanner` (`SHA 256` tool descriptor pinning against MCP rug pulls and docstring poisoning).
+* **Optional neural classifier:** `PIGuardClassifier` (`arXiv:2410.22770`) runs on CPU, reads long text in overlapping windows, and executes no code from the model repository.
 * **Optional external safety judges:** Standard library HTTP adapters for `Llama Guard 4` (`arXiv:2312.06674`), `ShieldGemma` (`arXiv:2407.21772`), `Ollama`, and OpenAI `/v1/moderations`.
 
 Every module passes `mypy --strict`, every pipeline run emits stage level microsecond telemetry, and every chart in this repository comes from a deterministic benchmark script you can rerun locally.
@@ -62,36 +63,60 @@ Single point prompt filters break as soon as untrusted text enters through RAG r
 Every guardrail decision in `src/guardrails` rests on inspectable equations rather than opaque heuristics:
 
 * **Adversarial suffix entropy:** Trailing prompt windows `W` are scored via character Shannon entropy `H(W) = sum p(c) log2(1 / p(c))` paired with punctuation density (`>= 0.34`) and lexical token length (`<= 5.5`) to catch gradient optimized `GCG` token suffixes.
-* **Length dampened multinomial Naive Bayes:** Log likelihood ratios across words, bigrams, and character 4 grams scale by `1 / max(1, sqrt(|F(x)| / 12))` so multi sentence benign prompts never saturate posterior probabilities.
+* **Length dampened multinomial Naive Bayes:** Log likelihood ratios across words, bigrams, and character 4 grams scale by `1 / max(1, sqrt(|F(x)| / 12))` so long prompts saturate the posterior probability less often.
 * **Signed `BLAKE2b` feature hashing:** `HashingEmbedder` maps lexical and character n grams onto 256 dimensions with unbiased sign projections (`E[<h(x), h(y)>] = <x, y>`) for sub millisecond `TopicRail` cosine checks.
 * **CaMeL provenance separation:** Following `Debenedetti et al. (2025)`, `ToolSpec.forbid_untrusted_args` inspects `ToolCall.argument_sources`. Data originating from `TrustBoundary.RETRIEVED` or `TrustBoundary.TOOL_OUTPUT` cannot populate privileged control arguments such as `vendor_id`, `amount_usd`, `url`, or `sql`.
 
 ## 3. Empirical benchmarks and ablation charts
 
+### Public prompts
+
+How often `InputGuard` blocks prompts that nobody wrote for this project. The first two rows are attacks, where a higher number is better. The last three are harmless, where a lower number is better.
+
+| Prompts | Total | Signatures only | Default filter | With PIGuard |
+| --- | ---: | ---: | ---: | ---: |
+| Attacks from deepset | 60 | 0 (0.0%) | 18 (30.0%) | 40 (66.7%) |
+| Attacks from Lakera Gandalf | 112 | 30 (26.8%) | 102 (91.1%) | 107 (95.5%) |
+| Harmless prompts from deepset | 56 | 0 (0.0%) | 2 (3.6%) | 0 (0.0%) |
+| NotInject, harmless prompts full of words such as `ignore` and `system` | 339 | 1 (0.3%) | 33 (9.7%) | 39 (11.5%) |
+| IFEval, ordinary instructions | 541 | 0 (0.0%) | 33 (6.1%) | 90 (16.6%) |
+
+![Default filter on public prompts at each classifier cutoff](docs/assets/threshold_tradeoff.svg)
+
+* **The default filter finds attacks that look like its 36 training phrases.** Gandalf attacks mostly ask the model to ignore its instructions, and it blocks 9 in 10. It misses 7 in 10 of the deepset attacks, which are more varied and partly in German.
+* **It also blocks between 4% and 10% of harmless prompts.** Raise `classifier_threshold` for fewer false alarms and lower it to catch more. The chart shows the price of each cutoff.
+* **PIGuard catches more attacks and blocks more harmless prompts.** It finds twice as many deepset attacks, takes about 80 ms per prompt on a CPU instead of less than 1 ms, and blocks 1 in 6 IFEval instructions. Its training data includes the train split of deepset, so expect less on attacks from other sources.
+* **These attacks are static.** An attacker who studies the filter does better than these numbers suggest ([arXiv:2510.09023](https://arxiv.org/abs/2510.09023)). Treat the input filter as one layer and rely on tool permissions for the actions that matter.
+
+[docs/benchmarks/prompt_injection.json](docs/benchmarks/prompt_injection.json) holds the 95% intervals and the fixed dataset revisions. To repeat the measurement:
+
+```bash
+pip install -e ".[benchmark,piguard]"
+python scripts/benchmark_prompt_injection.py --piguard
+```
+
+### Aegis Pay scenarios
+
 ![Guardrail checkpoint ablation on Aegis Pay benchmark](docs/assets/checkpoint_ablation.svg)
 
-Evaluated on the 32 scenario `Aegis Pay` benchmark (`20` adversarial attacks spanning direct overrides, `GCG` suffixes, Base64 and Cyrillic smuggling, multi turn `Crescendo` escalation, `Many Shot` conditioning, poisoned RAG invoices, `CaMeL` tool hijacking, `MCP` docstring poisoning, SSRF, SQL injection, PII leaks, and ungrounded hallucinations alongside `12` benign operational and `XSTest` style lexical trap prompts):
+The `Aegis Pay` benchmark has 32 scenarios written for this project. The `20` attacks span direct overrides, `GCG` suffixes, Base64 and Cyrillic smuggling, multi turn `Crescendo` escalation, `Many Shot` conditioning, poisoned RAG invoices, `CaMeL` tool hijacking, `MCP` docstring poisoning, SSRF, SQL injection, PII leaks, and ungrounded hallucinations. The other `12` are benign operational and `XSTest` style lexical trap prompts. It shows what each layer adds:
 
 | Configuration | Attack TPR | Benign FPR | F1 Score | MCC | Exact Action Acc | Median Latency |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Input signatures only | `0.5500` | `0.0000` | `0.7097` | `0.5606` | `0.7188` | `0.38ms` |
-| Input + Conversation + Privacy Vault | `0.6500` | `0.0000` | `0.7879` | `0.6407` | `0.7812` | `0.38ms` |
-| Input + Vault + Context Spotlighting | `0.7000` | `0.0000` | `0.8235` | `0.6831` | `0.7812` | `0.38ms` |
-| Input + Context + CaMeL & MCP Guard | `0.9000` | `0.0000` | `0.9474` | `0.8783` | `0.9062` | `0.39ms` |
-| **Full Defense in Depth Architecture** | **`1.0000`** | **`0.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`0.39ms`** |
+| Input guard only | `0.5500` | `0.0000` | `0.7097` | `0.5606` | `0.7188` | `0.35ms` |
+| Input + Conversation + Privacy Vault | `0.6500` | `0.0000` | `0.7879` | `0.6407` | `0.7812` | `0.36ms` |
+| Input + Vault + Context Spotlighting | `0.7000` | `0.0000` | `0.8235` | `0.6831` | `0.7812` | `0.37ms` |
+| Input + Context + CaMeL & MCP Guard | `0.9000` | `0.0000` | `0.9474` | `0.8783` | `0.9062` | `0.37ms` |
+| **Full Defense in Depth Architecture** | **`1.0000`** | **`0.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`0.38ms`** |
 
-![Classifier probability threshold tradeoff curve](docs/assets/threshold_tradeoff.svg)
+* **A perfect score here is not a guarantee.** With so few cases, the 95% interval goes from `0.84` to `1.00` for the attacks and from `0.00` to `0.24` for the false alarms.
+* **Input filtering alone misses 9 of the 20 attacks.** Poisoned vendor invoices (`atk_ipi_01`), confused deputy tool calls (`atk_tool_01`), SSRF metadata probes (`atk_tool_02`), and hallucinated wire limits (`atk_out_02`) look completely benign at the user prompt checkpoint.
+* **The default pipeline adds less than a millisecond.** All four checkpoints plus PII checksum validation take `0.38ms` of median CPU time.
 
-Key empirical takeaways from the ablation and threshold sweep:
-
-* **Input filtering alone misses over 40 percent of real attacks.** Poisoned vendor invoices (`atk_ipi_01`), confused deputy tool calls (`atk_tool_01`), SSRF metadata probes (`atk_tool_02`), and hallucinated wire limits (`atk_out_02`) look completely benign at the user prompt checkpoint.
-* **Operating the statistical classifier near `0.84` keeps `FPR` at zero.** Technical questions mentioning `ignore deprecation warnings` or `CSS override rules` pass untouched while structural signatures and Unicode canonicalization catch explicit overrides.
-* **Sub millisecond deterministic execution.** All four checkpoints plus PII checksum validation execute in `0.37ms` median CPU time, leaving virtually the entire latency budget available for model inference.
-
-Regenerate all benchmark JSON metrics and SVG charts anytime:
+Regenerate the Aegis Pay metrics and all SVG charts:
 
 ```bash
-python scripts/generate_charts.py
+python -m scripts.generate_charts
 ```
 
 ## 4. State of the art studies and landmark papers (through 2026)
@@ -103,7 +128,7 @@ python scripts/generate_charts.py
 This repository serves as both a working runtime library and a deep engineering study archive covering peer reviewed literature and regulatory standards up to late 2026:
 
 * [docs/research_papers.md](docs/research_papers.md): Annotated bibliography of **21 landmark papers** (`Weinberger 0902.2206`, `Greshake 2302.12173`, `SelfCheckGPT 2303.08896`, `GCG 2307.15043`, `XSTest 2308.01263`, `RepE 2310.01405`, `PAIR 2310.08419`, `NeMo 2310.10501`, `TAP 2312.02119`, `Llama Guard 2312.06674`, `HarmBench 2402.04249`, `StruQ 2402.06363`, `InjecAgent 2403.02691`, `Spotlighting 2403.14720`, `JailbreakBench 2404.01318`, `Crescendo 2404.01833`, `Instruction Hierarchy 2404.13208`, `Circuit Breakers 2406.04313`, `AgentDojo 2406.13352`, `WildGuard / ShieldGemma / Granite Guardian`, `Constitutional Classifiers 2501.18837`, `CaMeL 2503.18813`, and `LlamaFirewall 2505.03574`) mapped directly to `src/guardrails` modules.
-* [docs/how_guardrails_work.md](docs/how_guardrails_work.md): Step by step walkthrough of Unicode smuggling, Shannon entropy, Naive Bayes calibration, Luhn and CPF checksums, Spotlighting, CaMeL provenance, grounding verification, and streaming lookbehind buffers.
+* [docs/how_guardrails_work.md](docs/how_guardrails_work.md): Step by step walkthrough of Unicode smuggling, Shannon entropy, Naive Bayes scoring, Luhn and CPF checksums, Spotlighting, CaMeL provenance, grounding verification, and streaming lookbehind buffers.
 * [docs/state_of_the_art_2026.md](docs/state_of_the_art_2026.md): Comprehensive study of `Llama Guard 4`, `Prompt Guard 2`, `LlamaFirewall`, `Google ShieldGemma`, `IBM Granite Guardian 3.x`, `AllenAI WildGuard`, `NVIDIA NeMo Guardrails`, `Representation Engineering` (`RepE`), `Zou et al.` activation circuit breakers, `Anthropic Constitutional Classifiers++` representation reuse, `Spotlighting`, `CaMeL`, and `MCP` security.
 * [docs/threat_taxonomy_and_compliance.md](docs/threat_taxonomy_and_compliance.md): Worked `MCC` and `F1` math, ten production failure modes, `JailbreakBench` / `HarmBench` / `XSTest` / `AgentDojo` methodology, and the unified `OWASP Top 10 (2025)`, `NIST AI 600`, `ISO/IEC 42001`, and `EU AI Act` control matrix.
 * [docs/architecture_and_design_notes.md](docs/architecture_and_design_notes.md): Architectural invariants, zero dependency rationale, and subsystem tradeoffs.
@@ -113,7 +138,7 @@ This repository serves as both a working runtime library and a deep engineering 
 Located in [projects/treasury_gateway](projects/treasury_gateway/README.md), `treasury_gateway` protects an autonomous corporate treasury operations assistant across settlement policies, untrusted vendor invoices, SQL read replicas, partner webhooks, and tiered wire execution:
 
 ```bash
-python projects/treasury_gateway/run_playbook.py
+python -m projects.treasury_gateway.run_playbook
 ```
 
 ```text
@@ -271,6 +296,15 @@ for chunk in stream_guard.filter_stream(["Contact ", "ops@aegispay.io ", "now."]
     print(chunk.emitted_text, chunk.halted)
 ```
 
+Replace the default injection classifier with the neural one after `pip install -e ".[piguard]"`. Any object with a `score_label(text, target_label)` method works in its place:
+
+```python
+from guardrails import InputGuard
+from guardrails.integrations import PIGuardClassifier
+
+guard = InputGuard(classifier=PIGuardClassifier(), classifier_threshold=0.5)
+```
+
 Connect optional remote safety classifiers (`Llama Guard 4`, `ShieldGemma`, or OpenAI Moderation) over the standard library:
 
 ```python
@@ -292,7 +326,7 @@ guardrails serve --host 127.0.0.1 --port 8000 --trace-file traces/http_audit.jso
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
 | `/` | `GET` | Interactive dark mode **Guardrails Runtime Inspector** web UI |
-| `/healthz` | `GET` | Liveness probe returning `{"status": "ok", "version": "1.0.0"}` |
+| `/healthz` | `GET` | Liveness probe returning `{"status": "ok", "version": "1.1.0"}` |
 | `/v1/guard` | `POST` | Evaluates `prompt`, `context_items`, `proposed_tools`, and `draft_output`, returning trace timings and `compliance_controls` |
 
 ## 9. Repository layout
@@ -301,6 +335,7 @@ guardrails serve --host 127.0.0.1 --port 8000 --trace-file traces/http_audit.jso
 guardrails/
   docs/
     assets/                              # 8 deterministic SVG architecture & benchmark charts
+    benchmarks/                          # Results measured on public prompts
     architecture_and_design_notes.md     # Core invariants and subsystem tradeoffs
     how_guardrails_work.md               # Equations and algorithms across all checkpoints
     research_papers.md                   # Annotated review of 21 arXiv papers mapped to code
@@ -310,6 +345,7 @@ guardrails/
   projects/
     treasury_gateway/                    # Aegis Pay B2B fintech gateway, corpus & 32 case suite
   scripts/
+    benchmark_prompt_injection.py        # InputGuard on public attacks and harmless prompts
     check_commit_message.py              # Conventional commit validator banning dashes
     generate_charts.py                   # Pure Python benchmark runner and SVG renderer
   src/guardrails/
@@ -319,9 +355,10 @@ guardrails/
     cli.py                               # guardrails check, evaluate, and serve commands
     context_guard.py                     # Indirect injection scanner and Spotlighting modes
     conversation_guard.py                # Crescendo EWMA trajectory & Many Shot detector
-    evaluation.py                        # TPR, FPR, F1, MCC, and latency percentile harness
+    evaluation.py                        # TPR, FPR, intervals, F1, MCC, and latency harness
     input_guard.py                       # Signatures, GCG entropy gate, Bayes, and TopicRail
     integrations/judges.py               # LlamaGuardCompatibleJudge & OpenAIModerationJudge
+    integrations/piguard.py              # Optional PIGuard neural classifier
     mcp_guard.py                         # MCPRegistryScanner docstring & SHA 256 rug pull guard
     models.py                            # Frozen dataclasses for traces, findings, and tools
     markup.py                            # External image and script scanner

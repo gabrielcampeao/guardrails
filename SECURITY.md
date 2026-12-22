@@ -19,7 +19,7 @@ Language model applications face adversarial threats across untrusted user promp
 
 * Strips invisible zero width characters, bidirectional overrides, and Unicode Plane 14 tag characters prior to rule evaluation.
 * Applies `NFKC` canonicalization and folds confusable Cyrillic and Greek homoglyphs onto Latin equivalents.
-* Decodes embedded Base64 text segments and scans both raw and decoded strings through structural signatures, Shannon entropy suffix gates, and calibrated multinomial Naive Bayes classification.
+* Decodes embedded Base64 text segments and scans both raw and decoded strings through structural signatures, Shannon entropy suffix gates, and multinomial Naive Bayes classification.
 
 ### 2. Indirect prompt injection and Spotlighting (`src/guardrails/context_guard.py`)
 

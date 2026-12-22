@@ -15,7 +15,8 @@ These notes record the architectural constraints and tradeoffs behind `guardrail
 | --- | --- | --- |
 | Language baseline | Python `3.10+` standard library | Modern structural types, `zip(strict=True)`, `ThreadingHTTPServer`, zero supply chain wheel churn |
 | Input canonicalization | `NFKC` + Plane 14 tag strip + homoglyph map + Base64 decode | Neutralizes token level smuggling before regex or statistical scoring runs |
-| Statistical classifier | Word, bigram, and char 4 gram Naive Bayes with length dampening | Sub millisecond CPU inference (`< 0.4ms` p50) catching paraphrased overrides missed by regexes |
+| Statistical classifier | Word, bigram, and char 4 gram Naive Bayes with length dampening | Sub millisecond CPU inference (`< 0.4ms` p50) catching some paraphrased overrides missed by regexes |
+| Neural classifier | Optional PIGuard behind the `SafetyClassifier` protocol | Catches more varied attacks for users who accept 80 ms per prompt and more false alarms. Weights load into standard DeBERTa classes, so the model repository cannot run code |
 | PII vaulting | `PrivacyVault` with Luhn, CPF mod 11, SSN, and cloud key validators | Prevents false redactions on benign order numbers while isolating rehydration by tenant `scope` |
 | Untrusted RAG framing | `ContextGuard` with `DELIMIT`, `DATAMARK`, and `BASE64` Spotlighting | Marks data boundaries explicitly so retrieved passages cannot masquerade as system instructions |
 | Agentic tool security | `ToolGuard` capability specs + `TrustBoundary` taint tracking | Stops indirect prompt injection, SSRF (`169.254.169.254`), destructive SQL, and unapproved high value transfers |

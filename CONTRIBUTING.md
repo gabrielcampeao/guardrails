@@ -20,7 +20,7 @@ ruff format --check .
 ruff check .
 mypy --strict src/guardrails
 pytest --cov
-python scripts/generate_charts.py
+python -m scripts.generate_charts
 ```
 
 Continuous integration runs `ruff`, `mypy --strict`, the full `pytest` suite across Python 3.10 through 3.13, and clean wheel installation checks on every push and pull request.
@@ -29,7 +29,7 @@ Continuous integration runs `ruff`, `mypy --strict`, the full `pytest` suite acr
 
 * **Docstrings on the public API, zero inline comments:** Every module and every public class, function, and method carries a concise docstring. Private helpers carry no docstrings and source files carry zero `#` comments. `tests/test_code_style.py` enforces all three rules automatically.
 * **Zero runtime dependencies:** Keep `dependencies = []` in `pyproject.toml`. Remote safety judges (`LlamaGuardCompatibleJudge`, `OpenAIModerationJudge`) communicate over `urllib.request` from the Python standard library.
-* **Synchronized benchmarks and charts:** Whenever detector logic or benchmark cases change, rerun `python scripts/generate_charts.py` so `projects/treasury_gateway/benchmark_results.json` and `docs/assets/*.svg` reflect live numbers.
+* **Synchronized benchmarks and charts:** Whenever detector logic or benchmark cases change, rerun `python -m scripts.generate_charts` so `projects/treasury_gateway/benchmark_results.json` and `docs/assets/*.svg` reflect live numbers. The public prompt results need their own run, because they download datasets and a model: `python scripts/benchmark_prompt_injection.py --piguard --json docs/benchmarks/prompt_injection.json`, followed by the charts and the README table. Those prompts only measure, so never choose a threshold, a signature, or a training phrase by looking at them.
 
 ## Commit message standard
 
