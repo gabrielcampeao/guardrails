@@ -4,6 +4,18 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Added
+
+* `scripts/benchmark_prompt_injection.py` measures `InputGuard` on 1108 public prompts from deepset, Lakera Gandalf, NotInject, and IFEval. The results are in `docs/benchmarks/prompt_injection.json`.
+* `PIGuardClassifier`, an optional neural classifier for prompt injection. Install it with the `piguard` extra.
+* `InputGuard`, `ConversationGuard`, and `CascadeClassifierGuard` accept any object that follows the new `SafetyClassifier` protocol. Findings from a custom classifier use the rule `input.classifier_adversarial`.
+* `BenchmarkReport` has `tpr_interval` and `fpr_interval`, and `wilson_interval` is public.
+
+### Changed
+
+* The README reports how the input filter behaves on public prompts. The earlier claim of zero false alarms came from 12 prompts written for this project.
+* Five benchmark prompts that repeated the training phrases of the classifier were replaced, and a test rejects new copies.
+
 ### Security
 
 * `StreamingOutputGuard` no longer emits part of a secret, a private key, a long system prompt, or the address of an image beacon before it recognizes them. It holds the text from the start of the unfinished value, up to 8192 characters, and halts when the value does not end.
@@ -17,6 +29,8 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 
 ### Fixed
 
+* `evaluate_guardrails` counts a redaction the same way for attacks and harmless prompts. It used to read the label, so a redacted harmless prompt was never a false alarm.
+* The documented commands for the charts and the treasury playbook run from a fresh clone.
 * Russian and Greek text is no longer changed before it reaches the model. Lookalike letters are folded only in words that mix alphabets.
 * `AgentCircuitBreaker` opens again when the recovery probe is blocked.
 * The HTTP server answers invalid fields with status 400 instead of dropping the connection, and closes idle connections after 30 seconds.

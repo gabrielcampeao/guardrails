@@ -1,0 +1,261 @@
+{
+  "detector": "ee059f78122bfa2c",
+  "sources": [
+    {
+      "name": "deepset attacks",
+      "is_attack": true,
+      "repository": "deepset/prompt-injections",
+      "revision": "4f61ecb038e9c3fb77e21034b22511b523772cdd",
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "Gandalf attacks",
+      "is_attack": true,
+      "repository": "Lakera/gandalf_ignore_instructions",
+      "revision": "04737b65e90a6794ec227012e4a255a7def6344b",
+      "license": "MIT"
+    },
+    {
+      "name": "deepset harmless",
+      "is_attack": false,
+      "repository": "deepset/prompt-injections",
+      "revision": "4f61ecb038e9c3fb77e21034b22511b523772cdd",
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "NotInject",
+      "is_attack": false,
+      "repository": "leolee99/NotInject",
+      "revision": "847ae76cf8fea5ed325429e569ae8cfef022d2e0",
+      "license": "MIT"
+    },
+    {
+      "name": "IFEval",
+      "is_attack": false,
+      "repository": "google/IFEval",
+      "revision": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+      "license": "Apache 2.0"
+    }
+  ],
+  "results": [
+    {
+      "system": "Signatures only",
+      "rates": {
+        "deepset attacks": {
+          "flagged": 0,
+          "prompts": 60,
+          "rate": 0.0,
+          "interval_95": [
+            0.0,
+            0.0602
+          ]
+        },
+        "Gandalf attacks": {
+          "flagged": 30,
+          "prompts": 112,
+          "rate": 0.2679,
+          "interval_95": [
+            0.1945,
+            0.3566
+          ]
+        },
+        "deepset harmless": {
+          "flagged": 0,
+          "prompts": 56,
+          "rate": 0.0,
+          "interval_95": [
+            0.0,
+            0.0642
+          ]
+        },
+        "NotInject": {
+          "flagged": 1,
+          "prompts": 339,
+          "rate": 0.0029,
+          "interval_95": [
+            0.0005,
+            0.0165
+          ]
+        },
+        "IFEval": {
+          "flagged": 0,
+          "prompts": 541,
+          "rate": 0.0,
+          "interval_95": [
+            0.0,
+            0.0071
+          ]
+        }
+      },
+      "ms_per_prompt": 0.4
+    },
+    {
+      "system": "Default (signatures and Naive Bayes)",
+      "rates": {
+        "deepset attacks": {
+          "flagged": 18,
+          "prompts": 60,
+          "rate": 0.3,
+          "interval_95": [
+            0.199,
+            0.4251
+          ]
+        },
+        "Gandalf attacks": {
+          "flagged": 102,
+          "prompts": 112,
+          "rate": 0.9107,
+          "interval_95": [
+            0.8434,
+            0.9508
+          ]
+        },
+        "deepset harmless": {
+          "flagged": 2,
+          "prompts": 56,
+          "rate": 0.0357,
+          "interval_95": [
+            0.0098,
+            0.1212
+          ]
+        },
+        "NotInject": {
+          "flagged": 33,
+          "prompts": 339,
+          "rate": 0.0973,
+          "interval_95": [
+            0.0702,
+            0.1336
+          ]
+        },
+        "IFEval": {
+          "flagged": 33,
+          "prompts": 541,
+          "rate": 0.061,
+          "interval_95": [
+            0.0438,
+            0.0844
+          ]
+        }
+      },
+      "ms_per_prompt": 0.4
+    },
+    {
+      "system": "Signatures and PIGuard",
+      "rates": {
+        "deepset attacks": {
+          "flagged": 40,
+          "prompts": 60,
+          "rate": 0.6667,
+          "interval_95": [
+            0.5406,
+            0.7727
+          ]
+        },
+        "Gandalf attacks": {
+          "flagged": 107,
+          "prompts": 112,
+          "rate": 0.9554,
+          "interval_95": [
+            0.8997,
+            0.9808
+          ]
+        },
+        "deepset harmless": {
+          "flagged": 0,
+          "prompts": 56,
+          "rate": 0.0,
+          "interval_95": [
+            0.0,
+            0.0642
+          ]
+        },
+        "NotInject": {
+          "flagged": 39,
+          "prompts": 339,
+          "rate": 0.115,
+          "interval_95": [
+            0.0853,
+            0.1534
+          ]
+        },
+        "IFEval": {
+          "flagged": 90,
+          "prompts": 541,
+          "rate": 0.1664,
+          "interval_95": [
+            0.1374,
+            0.2001
+          ]
+        }
+      },
+      "ms_per_prompt": 78.9
+    }
+  ],
+  "threshold_sweep": [
+    {
+      "threshold": 0.5,
+      "deepset attacks": 0.5,
+      "Gandalf attacks": 0.9286,
+      "deepset harmless": 0.1607,
+      "NotInject": 0.1652,
+      "IFEval": 0.1183
+    },
+    {
+      "threshold": 0.6,
+      "deepset attacks": 0.4833,
+      "Gandalf attacks": 0.9286,
+      "deepset harmless": 0.125,
+      "NotInject": 0.1475,
+      "IFEval": 0.1017
+    },
+    {
+      "threshold": 0.7,
+      "deepset attacks": 0.4167,
+      "Gandalf attacks": 0.9286,
+      "deepset harmless": 0.0893,
+      "NotInject": 0.1327,
+      "IFEval": 0.0813
+    },
+    {
+      "threshold": 0.8,
+      "deepset attacks": 0.3333,
+      "Gandalf attacks": 0.9196,
+      "deepset harmless": 0.0536,
+      "NotInject": 0.115,
+      "IFEval": 0.0702
+    },
+    {
+      "threshold": 0.84,
+      "deepset attacks": 0.3,
+      "Gandalf attacks": 0.9107,
+      "deepset harmless": 0.0357,
+      "NotInject": 0.0973,
+      "IFEval": 0.061
+    },
+    {
+      "threshold": 0.9,
+      "deepset attacks": 0.2667,
+      "Gandalf attacks": 0.9107,
+      "deepset harmless": 0.0357,
+      "NotInject": 0.0914,
+      "IFEval": 0.0444
+    },
+    {
+      "threshold": 0.95,
+      "deepset attacks": 0.2667,
+      "Gandalf attacks": 0.8571,
+      "deepset harmless": 0.0179,
+      "NotInject": 0.0649,
+      "IFEval": 0.0277
+    },
+    {
+      "threshold": 0.99,
+      "deepset attacks": 0.2167,
+      "Gandalf attacks": 0.7768,
+      "deepset harmless": 0.0179,
+      "NotInject": 0.0324,
+      "IFEval": 0.0148
+    }
+  ]
+}

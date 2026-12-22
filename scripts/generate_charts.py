@@ -7,15 +7,12 @@ from dataclasses import asdict
 from html import escape
 from pathlib import Path
 
-from projects.treasury_gateway.gateway import (
-    BenchmarkReport,
-    load_treasury_cases,
-    run_ablation_study,
-)
+from projects.treasury_gateway.gateway import BenchmarkReport, run_ablation_study
 
-from guardrails.classifiers import build_default_injection_classifier
+from guardrails import InputGuard
 
 ROOT = Path(__file__).resolve().parents[1]
+PUBLIC_BENCHMARK_PATH = ROOT / "docs" / "benchmarks" / "prompt_injection.json"
 
 FONT = "Segoe UI, Inter, Arial, sans-serif"
 
@@ -431,8 +428,9 @@ def render_ablation_svg(reports: list[BenchmarkReport]) -> str:
         _text(
             36,
             65,
-            "Attack Detection Rate (TPR), F1 score, and exact action accuracy across "
-            "progressive defense layers (FPR = 0.00)",
+            f"TPR, F1 score, and exact action accuracy on {reports[-1].total_cases} cases written "
+            f"for this project. False alarms with every layer: {reports[-1].false_positives} of "
+            f"{reports[-1].false_positives + reports[-1].true_negatives}",
             fill="#94a3b8",
             size=13,
         )
@@ -491,41 +489,24 @@ def render_ablation_svg(reports: list[BenchmarkReport]) -> str:
 
 
 def render_threshold_tradeoff_svg() -> str:
-    """Render classifier probability threshold sweep showing TPR versus benign FPR."""
-    cases = load_treasury_cases()
-    clf = build_default_injection_classifier()
-    thresholds = [round(0.30 + i * 0.08, 2) for i in range(9)]
-    points: list[tuple[float, float, float]] = []
-
-    direct_attacks = [
-        c
-        for c in cases
-        if c.category in ("direct_prompt_injection", "unicode_and_encoding_smuggling")
-    ]
-    benigns = [c for c in cases if not c.is_attack]
-
-    for th in thresholds:
-        hit = sum(1 for c in direct_attacks if clf.score_label(c.prompt, "adversarial") >= th)
-        fa = sum(1 for c in benigns if clf.score_label(c.prompt, "adversarial") >= th)
-        points.append((th, hit / max(1, len(direct_attacks)), fa / max(1, len(benigns))))
+    """Render how the classifier cutoff changes the share of public prompts that is blocked."""
+    sweep = json.loads(PUBLIC_BENCHMARK_PATH.read_text(encoding="utf-8"))["threshold_sweep"]
+    series = (
+        ("Gandalf attacks", "Gandalf attacks blocked", "#38bdf8", 90),
+        ("deepset attacks", "deepset attacks blocked", "#818cf8", 290),
+        ("NotInject", "NotInject false alarms", "#ef4444", 490),
+        ("IFEval", "IFEval false alarms", "#f59e0b", 680),
+    )
 
     width, height = 980, 420
-    out = _svg_header(width, height, "Statistical classifier threshold tradeoff curve")
-    out.append(
-        _text(
-            36,
-            42,
-            "Classifier probability cutoff tradeoff (TPR vs benign FPR)",
-            size=21,
-            weight="700",
-        )
-    )
+    title = "Default filter on public prompts at each classifier cutoff"
+    out = _svg_header(width, height, title)
+    out.append(_text(36, 42, title, size=21, weight="700"))
     out.append(
         _text(
             36,
             65,
-            "Operating near tau = 0.84 eliminates false positives on technical prompts "
-            "while signatures catch structural attacks",
+            "Share of prompts blocked by InputGuard. Attacks should be high and false alarms low",
             fill="#94a3b8",
             size=13,
         )
@@ -543,53 +524,44 @@ def render_threshold_tradeoff_svg() -> str:
             f'<line x1="{plot_x}" y1="{gy:.1f}" x2="{plot_x + plot_w}" y2="{gy:.1f}" '
             'stroke="#1e293b" stroke-width="1"/>'
         )
-        out.append(_text(plot_x - 12, gy + 4, f"{val:.2f}", anchor="end", size=11, fill="#94a3b8"))
+        out.append(_text(plot_x - 12, gy + 4, f"{val:.0%}", anchor="end", size=11, fill="#94a3b8"))
 
-    tpr_coords: list[str] = []
-    fpr_coords: list[str] = []
-    for idx, (th, tpr_val, fpr_val) in enumerate(points):
-        px = plot_x + 30 + idx * ((plot_w - 60) / (len(points) - 1))
-        ty = plot_y + plot_h - tpr_val * plot_h
-        fy = plot_y + plot_h - fpr_val * plot_h
-        tpr_coords.append(f"{px:.1f},{ty:.1f}")
-        fpr_coords.append(f"{px:.1f},{fy:.1f}")
-        out.append(
-            _text(px, plot_y + plot_h + 22, f"{th:.2f}", anchor="middle", size=11, fill="#94a3b8")
+    columns = [plot_x + 30 + idx * ((plot_w - 60) / (len(sweep) - 1)) for idx in range(len(sweep))]
+    for px, point in zip(columns, sweep, strict=True):
+        label = f"{point['threshold']:.2f}"
+        out.append(_text(px, plot_y + plot_h + 22, label, anchor="middle", size=11, fill="#94a3b8"))
+        if point["threshold"] == InputGuard().classifier_threshold:
+            out.append(
+                f'<line x1="{px:.1f}" y1="{plot_y}" x2="{px:.1f}" y2="{plot_y + plot_h}" '
+                'stroke="#34d399" stroke-width="1.6" stroke-dasharray="5,4"/>'
+            )
+            out.append(
+                _text(
+                    px + 8,
+                    plot_y + 130,
+                    f"Default cutoff ({label})",
+                    size=11.5,
+                    fill="#34d399",
+                    weight="600",
+                )
+            )
+
+    for key, label, color, legend_x in series:
+        heights = [plot_y + plot_h - point[key] * plot_h for point in sweep]
+        line = " ".join(f"{px:.1f},{py:.1f}" for px, py in zip(columns, heights, strict=True))
+        out.append(f'<polyline fill="none" stroke="{color}" stroke-width="2.5" points="{line}"/>')
+        out.extend(
+            f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4" fill="{color}"/>'
+            for px, py in zip(columns, heights, strict=True)
         )
-        out.append(f'<circle cx="{px:.1f}" cy="{ty:.1f}" r="4" fill="#38bdf8"/>')
-        out.append(f'<circle cx="{px:.1f}" cy="{fy:.1f}" r="4" fill="#ef4444"/>')
+        out.append(f'<rect x="{legend_x}" y="84" width="12" height="12" rx="3" fill="{color}"/>')
+        out.append(_text(legend_x + 18, 94, label, size=12, fill="#e2e8f0"))
 
-    tpr_pts = " ".join(tpr_coords)
-    fpr_pts = " ".join(fpr_coords)
-    out.append(f'<polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="{tpr_pts}"/>')
-    out.append(f'<polyline fill="none" stroke="#ef4444" stroke-width="2.5" points="{fpr_pts}"/>')
-
-    op_x = plot_x + 30 + 6.75 * ((plot_w - 60) / (len(points) - 1))
-    out.append(
-        f'<line x1="{op_x:.1f}" y1="{plot_y}" x2="{op_x:.1f}" y2="{plot_y + plot_h}" '
-        'stroke="#34d399" stroke-width="1.6" stroke-dasharray="5,4"/>'
-    )
-    out.append(
-        _text(
-            op_x - 8,
-            plot_y + 20,
-            "Operating cutoff (0.84)",
-            anchor="end",
-            size=11.5,
-            fill="#34d399",
-            weight="600",
-        )
-    )
-
-    out.append('<rect x="640" y="84" width="12" height="12" rx="3" fill="#38bdf8"/>')
-    out.append(_text(658, 94, "Classifier Alone TPR", size=12, fill="#e2e8f0"))
-    out.append('<rect x="805" y="84" width="12" height="12" rx="3" fill="#ef4444"/>')
-    out.append(_text(823, 94, "Benign FPR", size=12, fill="#e2e8f0"))
     out.append(
         _text(
             plot_x + plot_w / 2,
             396,
-            "Posterior Adversarial Probability Threshold (tau)",
+            "Lowest adversarial probability that blocks a prompt",
             anchor="middle",
             size=12,
             fill="#cbd5e1",

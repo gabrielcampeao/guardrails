@@ -31,6 +31,12 @@ Every architectural module in `src/guardrails` traces directly to peer reviewed 
 | 2025 | **Constitutional Classifiers: Defending against Universal Jailbreaks across Thousands of Hours of Red Teaming** (`Sharma et al., Anthropic`) | [arXiv:2501.18837](https://arxiv.org/abs/2501.18837) | Synthetic constitutional training and multi tier cascades withstanding 3000+ hours of universal jailbreak red teaming | `CascadeClassifierGuard` in [cascade.py](../src/guardrails/cascade.py) |
 | 2025 | **Defeating Prompt Injections by Design (`CaMeL`)** (`Debenedetti, Shumailov, Fan, Ozdemir, Carlini, Terzis, Tramèr`) & **LlamaFirewall** (`Meta`) | [arXiv:2503.18813](https://arxiv.org/abs/2503.18813), [arXiv:2505.03574](https://arxiv.org/abs/2505.03574) | Enforces capability based control flow and data provenance isolation around untrusted LLM tool calls | `ToolGuard` (`forbid_untrusted_args`) + `MCPRegistryScanner` |
 
+### Papers behind the evaluation method
+
+* `InjecGuard: Benchmarking and Mitigating Over-defense in Prompt Injection Guardrail Models` ([arXiv:2410.22770](https://arxiv.org/abs/2410.22770)) introduces NotInject, 339 harmless prompts with words that are common in attacks. Filters that look accurate on attacks often block them. `scripts/benchmark_prompt_injection.py` measures this, and `PIGuardClassifier` runs the model from the same authors.
+* `The Attacker Moves Second` ([arXiv:2510.09023](https://arxiv.org/abs/2510.09023)) breaks 12 published defenses, most of them with a success rate above 90%, by adapting the attack to each defense. The numbers in this repository come from static attacks, so expect less against an attacker who adapts.
+* `What Do Evaluations of LLM Defenses Report?` ([arXiv:2612.00254](https://arxiv.org/abs/2612.00254)) audits 217 papers and finds that most defenses are tested only against static attacks and few report repeated runs. It is the reason the results here name their datasets, revisions, and intervals.
+
 ## 2. Deep dives into five cornerstone papers
 
 ### 2.1 `Greshake et al. (2023)` & `Hines et al. (2024)`: Indirect Prompt Injection and Spotlighting

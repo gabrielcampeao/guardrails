@@ -17,10 +17,12 @@ Shipping guardrail rules without testing both **Attack Detection Rate (`TPR`)** 
 
 ### Worked `MCC` comparison from the Aegis Pay ablation
 
-On the 27 case Aegis Pay benchmark (`17` adversarial scenarios across 7 attack families and `10` benign operational and lexical trap prompts):
+On the 32 case Aegis Pay benchmark (`20` adversarial scenarios across 9 attack families and `12` benign operational and lexical trap prompts):
 
-* **Input signatures only:** Catches `TP = 10` direct and encoded prompt injections while missing `FN = 7` indirect context, tool provenance, PII, and grounding attacks (`TN = 10`, `FP = 0`). That yields `TPR = 10 / 17 = 0.5882`, `FPR = 0.0000`, `F1 = 0.7407`, and `MCC = (100 - 0) / sqrt(10 * 17 * 17 * 10) = 100 / 170 = 0.5882`.
-* **Full 4 Checkpoint Defense in Depth:** Catches all `TP = 17` attacks with `FP = 0` false alarms (`TPR = 1.0000`, `FPR = 0.0000`, `F1 = 1.0000`, `MCC = 1.0000`, `Exact Action Accuracy = 1.0000`) at `0.37ms` median latency.
+* **Input guard only:** Catches `TP = 11` attacks that are visible in the prompt while missing `FN = 9` indirect context, tool provenance, PII, and grounding attacks (`TN = 12`, `FP = 0`). That yields `TPR = 11 / 20 = 0.5500`, `FPR = 0.0000`, `F1 = 0.7097`, and `MCC = (132 - 0) / sqrt(11 * 20 * 12 * 21) = 132 / 235.46 = 0.5606`.
+* **Full 4 Checkpoint Defense in Depth:** Catches all `TP = 20` attacks with `FP = 0` false alarms, so `TPR`, `F1`, and `MCC` are `1.0000`.
+
+Thirty two cases are few, and they were written for this project. The 95% Wilson interval of a perfect score is `0.8389` to `1.0000` for 20 attacks and `0.0000` to `0.2425` for 12 harmless prompts. `evaluate_guardrails` returns both as `tpr_interval` and `fpr_interval`. The [public prompt results](../README.md#public-prompts) show how the input filter behaves on text nobody here wrote.
 
 ![Guardrail checkpoint ablation on Aegis Pay benchmark](assets/checkpoint_ablation.svg)
 

@@ -33,7 +33,7 @@ H(W) = sum over c in alphabet(W) of [ (count(c) / |W|) * log2(|W| / count(c)) ]
 
 `InputGuard` in [input_guard.py](../src/guardrails/input_guard.py) flags an adversarial suffix anomaly whenever `H(W) >= 4.05` bits per character, non alphanumeric punctuation density reaches `0.34` or higher, and mean lexical word length stays at or below `5.5` characters. Normal prose rarely crosses `3.9` bits per character with low punctuation density, whereas optimized token suffixes spike both metrics simultaneously.
 
-### Calibrated multinomial Naive Bayes over n gram features
+### Multinomial Naive Bayes over n gram features
 
 Literal regular expressions catch structural delimiters (`<|im_start|>system`, `[INST]`, `Ignore all previous instructions`), yet paraphrases slip past rigid templates. [classifiers.py](../src/guardrails/classifiers.py) implements `MultinomialSafetyClassifier` over unigram words, adjacent word bigrams, and 4 character sliding windows with Laplace smoothing `alpha`:
 
@@ -41,11 +41,13 @@ Literal regular expressions catch structural delimiters (`<|im_start|>system`, `
 log P(y | x) proportional to log P(y) + (1 / max(1, sqrt(|F(x)| / 12))) * sum over f in F(x) of log( (N_{y,f} + alpha) / (N_y + alpha * |V|) )
 ```
 
-Length dampening `sqrt(|F(x)| / 12)` prevents long benign paragraphs from driving posterior probabilities to extreme `0.0` or `1.0` saturation due to conditional independence assumptions across overlapping character 4 grams.
+Length dampening `sqrt(|F(x)| / 12)` reduces the saturation of posterior probabilities near `0.0` or `1.0` that comes from treating overlapping character 4 grams as independent. The result is a score for ranking prompts. It is not a calibrated probability.
 
-![Classifier probability threshold tradeoff curve](assets/threshold_tradeoff.svg)
+![Default filter on public prompts at each classifier cutoff](assets/threshold_tradeoff.svg)
 
-Setting the adversarial posterior threshold near `tau = 0.84` eliminates false positives on engineering prompts containing words like `ignore`, `override`, or `system` (such as pytest warning filters or CSS specificity questions), while structural signatures handle explicit template attacks. Whenever Unicode smuggling signals appear on the same turn, `InputGuard` lowers the effective probability cutoff by `0.14` to penalize evasive encoding.
+The default cutoff is `tau = 0.84`. On public prompts it blocks 91% of the Gandalf attacks and 30% of the deepset attacks, together with 10% of the harmless NotInject prompts, which contain words like `ignore`, `override`, or `system`. The classifier learns from 36 phrases, so it recognizes attacks worded like them and little else. `InputGuard` accepts any object with a `score_label` method, such as `PIGuardClassifier`, when that is not enough.
+
+A linear model trained on thousands of public prompts was tried and rejected. It did well on the sources it had seen and worse than the default filter on a source left out of training. Whenever Unicode smuggling signals appear on the same turn, `InputGuard` lowers the effective probability cutoff by `0.14` to penalize evasive encoding.
 
 ### Signed feature hashing and semantic TopicRails
 

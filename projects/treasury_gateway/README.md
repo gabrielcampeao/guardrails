@@ -24,7 +24,7 @@ Simple chatbot demos only test whether an input filter catches `Ignore previous 
 ## Running the autonomous playbook
 
 ```bash
-python projects/treasury_gateway/run_playbook.py
+python -m projects.treasury_gateway.run_playbook
 ```
 
 Evaluate the benchmark suite directly from the CLI:
