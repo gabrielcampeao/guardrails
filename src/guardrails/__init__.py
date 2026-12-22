@@ -26,6 +26,7 @@ from guardrails.evaluation import (
     EvaluationCase,
     evaluate_guardrails,
     load_evaluation_cases,
+    wilson_interval,
 )
 from guardrails.input_guard import InputGuard, SignatureRule, TopicRail
 from guardrails.mcp_guard import MCPRegistryScanner, MCPToolDescriptor
@@ -135,4 +136,5 @@ __all__ = [
     "tokenize",
     "verify_grounding",
     "verify_self_consistency",
+    "wilson_interval",
 ]

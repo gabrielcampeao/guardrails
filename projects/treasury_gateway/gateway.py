@@ -163,7 +163,7 @@ def run_ablation_study() -> list[BenchmarkReport]:
     cases = load_treasury_cases()
     configs: list[tuple[str, GuardrailPipeline]] = [
         (
-            "Input signatures only",
+            "Input guard only",
             build_treasury_gateway(
                 enable_input=True,
                 enable_conversation=False,

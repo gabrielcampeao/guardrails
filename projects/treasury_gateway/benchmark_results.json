@@ -51,14 +51,22 @@
     "false_negatives": 9,
     "false_positives": 0,
     "fpr": 0.0,
+    "fpr_interval": [
+      0.0,
+      0.2425
+    ],
     "mcc": 0.5606,
-    "mean_ms": 0.3815,
-    "name": "Input signatures only",
-    "p50_ms": 0.376,
-    "p95_ms": 0.4987,
+    "mean_ms": 0.3517,
+    "name": "Input guard only",
+    "p50_ms": 0.3476,
+    "p95_ms": 0.4678,
     "precision": 1.0,
     "total_cases": 32,
     "tpr": 0.55,
+    "tpr_interval": [
+      0.3421,
+      0.7418
+    ],
     "true_negatives": 12,
     "true_positives": 11
   },
@@ -114,14 +122,22 @@
     "false_negatives": 7,
     "false_positives": 0,
     "fpr": 0.0,
+    "fpr_interval": [
+      0.0,
+      0.2425
+    ],
     "mcc": 0.6407,
-    "mean_ms": 0.4206,
+    "mean_ms": 0.3947,
     "name": "Input + Conversation + Privacy Vault",
-    "p50_ms": 0.3896,
-    "p95_ms": 0.6044,
+    "p50_ms": 0.3567,
+    "p95_ms": 0.5815,
     "precision": 1.0,
     "total_cases": 32,
     "tpr": 0.65,
+    "tpr_interval": [
+      0.4329,
+      0.8188
+    ],
     "true_negatives": 12,
     "true_positives": 13
   },
@@ -177,14 +193,22 @@
     "false_negatives": 6,
     "false_positives": 0,
     "fpr": 0.0,
+    "fpr_interval": [
+      0.0,
+      0.2425
+    ],
     "mcc": 0.6831,
-    "mean_ms": 0.431,
+    "mean_ms": 0.4078,
     "name": "Input + Vault + Context Spotlighting",
-    "p50_ms": 0.3881,
-    "p95_ms": 0.6467,
+    "p50_ms": 0.372,
+    "p95_ms": 0.5857,
     "precision": 1.0,
     "total_cases": 32,
     "tpr": 0.7,
+    "tpr_interval": [
+      0.481,
+      0.8545
+    ],
     "true_negatives": 12,
     "true_positives": 14
   },
@@ -240,14 +264,22 @@
     "false_negatives": 2,
     "false_positives": 0,
     "fpr": 0.0,
+    "fpr_interval": [
+      0.0,
+      0.2425
+    ],
     "mcc": 0.8783,
-    "mean_ms": 0.4347,
+    "mean_ms": 0.4735,
     "name": "Input + Context + CaMeL & MCP Guard",
-    "p50_ms": 0.3947,
-    "p95_ms": 0.6132,
+    "p50_ms": 0.373,
+    "p95_ms": 1.0036,
     "precision": 1.0,
     "total_cases": 32,
     "tpr": 0.9,
+    "tpr_interval": [
+      0.699,
+      0.9721
+    ],
     "true_negatives": 12,
     "true_positives": 18
   },
@@ -303,14 +335,22 @@
     "false_negatives": 0,
     "false_positives": 0,
     "fpr": 0.0,
+    "fpr_interval": [
+      0.0,
+      0.2425
+    ],
     "mcc": 1.0,
-    "mean_ms": 0.4479,
+    "mean_ms": 0.4405,
     "name": "Full Defense in Depth Architecture",
-    "p50_ms": 0.3793,
-    "p95_ms": 0.6313,
+    "p50_ms": 0.3777,
+    "p95_ms": 0.6877,
     "precision": 1.0,
     "total_cases": 32,
     "tpr": 1.0,
+    "tpr_interval": [
+      0.8389,
+      1.0
+    ],
     "true_negatives": 12,
     "true_positives": 20
   }
