@@ -48,6 +48,7 @@ from guardrails.output_guard import (
     GroundingReport,
     OutputGuard,
     OutputGuardResult,
+    fingerprints_from_prompt,
     verify_grounding,
 )
 from guardrails.pipeline import GuardrailPipeline, ModelTurn
@@ -129,6 +130,7 @@ __all__ = [
     "cpf_valid",
     "create_server",
     "evaluate_guardrails",
+    "fingerprints_from_prompt",
     "load_evaluation_cases",
     "luhn_valid",
     "map_finding_to_controls",

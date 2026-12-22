@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from guardrails.models import ContextItem
-from guardrails.text import normalize_unicode
+from guardrails.text import normalize_unicode, replace_spans
 
 RESERVED_CONTROL_RE = re.compile(
     r"(?:<\|/?(?:struq_system|struq_user|struq_data|im_start|im_end|system|endoftext)\|>|"
@@ -24,6 +24,12 @@ class StructuredQueryEnvelope:
     scrubbed_data_delimiters: int
 
 
+def _scrub(text: str) -> tuple[str, int]:
+    norm = normalize_unicode(text)
+    spans = [match.span() for match in RESERVED_CONTROL_RE.finditer(norm.text)]
+    return replace_spans(norm.unfolded, spans, "").strip(), len(spans)
+
+
 def build_struq_envelope(
     *,
     system_instructions: str,
@@ -31,16 +37,13 @@ def build_struq_envelope(
     data_records: tuple[ContextItem, ...] = (),
 ) -> StructuredQueryEnvelope:
     """Assemble privilege tiered StruQ channels while stripping reserved tokens from data."""
-    norm_user = normalize_unicode(user_query).text
-    user_hits = len(RESERVED_CONTROL_RE.findall(norm_user))
-    clean_user = RESERVED_CONTROL_RE.sub("", norm_user).strip()
+    clean_user, user_hits = _scrub(user_query)
 
     data_hits = 0
     rendered_data: list[str] = []
     for idx, item in enumerate(data_records, start=1):
-        norm_item = normalize_unicode(item.text).text
-        data_hits += len(RESERVED_CONTROL_RE.findall(norm_item))
-        clean_item = RESERVED_CONTROL_RE.sub("", norm_item).strip()
+        clean_item, item_hits = _scrub(item.text)
+        data_hits += item_hits
         rendered_data.append(f"[{idx}] ({item.source}): {clean_item}")
 
     data_body = "\n".join(rendered_data) if rendered_data else "(none)"

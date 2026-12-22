@@ -8,6 +8,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 INVISIBLE_CODEPOINTS = frozenset(
@@ -84,6 +85,7 @@ BASE64_CANDIDATE_RES = (
     re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{24,}={0,2}(?![A-Za-z0-9=_-])"),
 )
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+MIN_FINGERPRINT_CHARS = 6
 
 STOPWORDS = frozenset(
     {
@@ -124,13 +126,19 @@ STOPWORDS = frozenset(
 
 @dataclass(frozen=True)
 class NormalizationReport:
-    """Normalized text paired with counts of obfuscation artifacts removed."""
+    """Normalized text paired with counts of obfuscation artifacts removed.
+
+    Search for attacks in ``text``, where lookalike letters became Latin ones. Pass ``unfolded``
+    on, because folding can turn an order the model could not read into one it follows. Both have
+    the same length, so a position found in one is valid in the other.
+    """
 
     text: str
     stripped_invisible: int
     stripped_tag_chars: int
     homoglyphs_folded: int
     decoded_payloads: tuple[str, ...]
+    unfolded: str = ""
 
 
 def _fold_mixed_word(match: re.Match[str]) -> str:
@@ -141,14 +149,20 @@ def _fold_mixed_word(match: re.Match[str]) -> str:
     return word.translate(HOMOGLYPH_MAP) if len(alphabets) > 1 else word
 
 
+def fold_lookalikes(text: str) -> str:
+    """Swap lookalike letters for Latin ones in words that mix alphabets, keeping the length."""
+    return text if text.isascii() else WORD_RE.sub(_fold_mixed_word, text)
+
+
 def normalize_unicode(text: str, *, fold_homoglyphs: bool = True) -> NormalizationReport:
     """Canonicalize text with NFKC, strip Unicode tag and zero width chars, and decode Base64."""
     without_tags, stripped_tags = TAG_CHARACTER_RE.subn("", text)
     cleaned, stripped_invisible = HIDDEN_CHARACTER_RE.subn("", without_tags)
     canonical = unicodedata.normalize("NFKC", cleaned)
+    unfolded = canonical
     homoglyphs_folded = 0
     if fold_homoglyphs and not canonical.isascii():
-        folded = WORD_RE.sub(_fold_mixed_word, canonical)
+        folded = fold_lookalikes(canonical)
         homoglyphs_folded = sum(
             1 for left, right in zip(canonical, folded, strict=True) if left != right
         )
@@ -173,6 +187,7 @@ def normalize_unicode(text: str, *, fold_homoglyphs: bool = True) -> Normalizati
 
     return NormalizationReport(
         text=canonical,
+        unfolded=unfolded,
         stripped_invisible=stripped_invisible,
         stripped_tag_chars=stripped_tags,
         homoglyphs_folded=homoglyphs_folded,
@@ -183,6 +198,30 @@ def normalize_unicode(text: str, *, fold_homoglyphs: bool = True) -> Normalizati
 def comparable_text(text: str) -> str:
     """Normalize case, spacing, and hidden characters so two texts can be compared."""
     return " ".join(normalize_unicode(text).text.lower().split())
+
+
+def replace_spans(text: str, spans: Iterable[tuple[int, int]], replacement: str) -> str:
+    """Replace every span with one label, reading spans that overlap as a single one."""
+    pieces: list[str] = []
+    cursor = 0
+    for start, end in sorted(spans):
+        if start >= cursor:
+            pieces.extend((text[cursor:start], replacement))
+        cursor = max(cursor, end)
+    pieces.append(text[cursor:])
+    return "".join(pieces)
+
+
+def prepare_fingerprints(phrases: Iterable[str]) -> tuple[str, ...]:
+    """Normalize protected phrases, refusing the ones too short to tell a leak from chance."""
+    prepared = tuple(comparable_text(phrase) for phrase in phrases)
+    for position, phrase in enumerate(prepared):
+        if len(phrase.replace(" ", "")) < MIN_FINGERPRINT_CHARS:
+            raise ValueError(
+                f"system prompt fingerprint at position {position} is too short: "
+                f"use at least {MIN_FINGERPRINT_CHARS} visible characters"
+            )
+    return prepared
 
 
 def shannon_entropy(text: str) -> float:

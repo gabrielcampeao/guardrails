@@ -283,10 +283,12 @@ class InputGuard:
                 metadata={"adversarial_probability": round(adv_prob, 4)},
             )
 
-        sanitized = norm.text
+        sanitized = norm.unfolded
         action = Action.ALLOW
         if vault is not None:
-            sanitized, pii_findings = vault.redact(sanitized, checkpoint=Checkpoint.INPUT)
+            sanitized, pii_findings = vault.redact(
+                sanitized, checkpoint=Checkpoint.INPUT, view=norm.text
+            )
             if pii_findings:
                 findings.extend(pii_findings)
                 action = Action.REDACT
