@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -143,9 +146,57 @@ class JsonlTraceSink:
         self.path = Path(path)
 
     def record(self, trace: PipelineTrace) -> None:
-        """Serialize trace and its compliance control tags as one JSON line."""
+        """Serialize trace, the time in UTC and its compliance control tags as one JSON line."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = asdict(trace)
+        payload["recorded_at"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         payload["compliance_controls"] = [map_finding_to_controls(f) for f in trace.findings]
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(payload, sort_keys=True) + "\n")
+
+
+@dataclass(frozen=True)
+class AuditSummary:
+    """What an audit log says about the requests that a filter would have blocked."""
+
+    requests: int
+    actions: dict[str, int]
+    would_block: tuple[str, ...]
+    rules: dict[str, int]
+    unreadable_lines: int
+
+
+def summarize_audit_log(lines: Iterable[str]) -> AuditSummary:
+    """Count the decisions of a `JsonlTraceSink` log and list the requests worth reading.
+
+    ``would_block`` holds the id of each request that went on although a filter fired, and
+    ``rules`` counts the input rules behind them. A line that is not a trace is only counted.
+    """
+    actions: Counter[str] = Counter()
+    rules: Counter[str] = Counter()
+    would_block: list[str] = []
+    unreadable = 0
+    for line in filter(str.strip, lines):
+        try:
+            trace = json.loads(line)
+            action, request_id = trace["final_action"], trace["request_id"]
+            observed = any(stage.get("would_block", False) for stage in trace["stages"])
+            fired = {
+                finding["rule_id"]
+                for finding in trace["findings"]
+                if finding["checkpoint"] == "input" and finding["category"] != "pii_or_secret"
+            }
+        except (ValueError, KeyError, TypeError, AttributeError):
+            unreadable += 1
+            continue
+        actions[action] += 1
+        if observed:
+            would_block.append(request_id)
+            rules.update(fired)
+    return AuditSummary(
+        requests=sum(actions.values()),
+        actions=dict(sorted(actions.items())),
+        would_block=tuple(would_block),
+        rules=dict(rules.most_common()),
+        unreadable_lines=unreadable,
+    )

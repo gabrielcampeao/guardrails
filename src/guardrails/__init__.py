@@ -57,9 +57,11 @@ from guardrails.server import GuardrailHTTPServer, create_server
 from guardrails.struq import StructuredQueryEnvelope, build_struq_envelope
 from guardrails.telemetry import (
     CONTROL_MATRIX,
+    AuditSummary,
     InMemoryTraceSink,
     JsonlTraceSink,
     map_finding_to_controls,
+    summarize_audit_log,
 )
 from guardrails.text import (
     NormalizationReport,
@@ -75,6 +77,7 @@ __all__ = [
     "CONTROL_MATRIX",
     "Action",
     "AgentCircuitBreaker",
+    "AuditSummary",
     "BenchmarkReport",
     "CascadeClassifierGuard",
     "CascadeDecision",
@@ -137,6 +140,7 @@ __all__ = [
     "normalize_unicode",
     "shannon_entropy",
     "split_sentences",
+    "summarize_audit_log",
     "tokenize",
     "verify_grounding",
     "verify_self_consistency",

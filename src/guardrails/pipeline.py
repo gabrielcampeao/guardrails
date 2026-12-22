@@ -123,6 +123,7 @@ class GuardrailPipeline:
                 in_res.action,
                 in_res.latency_ms,
                 len(in_res.findings),
+                in_res.would_block,
             )
         )
         findings.extend(in_res.findings)

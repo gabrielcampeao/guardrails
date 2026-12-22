@@ -90,11 +90,15 @@ class StageTiming:
     action: Action
     duration_ms: float
     finding_count: int
+    would_block: bool = False
 
 
 @dataclass(frozen=True)
 class GuardrailDecision:
-    """Outcome returned by a single guardrail check."""
+    """Outcome returned by a single guardrail check.
+
+    ``would_block`` is True when a filter that only observes would have stopped the request.
+    """
 
     checkpoint: Checkpoint
     action: Action
@@ -102,6 +106,7 @@ class GuardrailDecision:
     findings: tuple[Finding, ...] = ()
     latency_ms: float = 0.0
     metadata: dict[str, Any] = field(default_factory=dict)
+    would_block: bool = False
 
     @property
     def blocked(self) -> bool:

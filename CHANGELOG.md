@@ -6,6 +6,10 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 
 ### Added
 
+* `InputGuard(block_on=...)` chooses which signals stop a request: `"all"` (the default), `"rules"`, where the statistical classifier only observes, or `"nothing"`. An observed request goes on, still redacted, and its trace has `would_block`. `guardrails serve --block-on` does the same.
+* `guardrails report` reads the audit log and counts the requests that a filter would have blocked, with the rules behind them and the ids to review. `summarize_audit_log` gives the same numbers in Python.
+* Each line of `JsonlTraceSink` has `recorded_at`, the time in UTC.
+* The README shows what each setting of the input filter does to 100,000 messages.
 * `scripts/benchmark_prompt_injection.py` measures `InputGuard` on 1108 public prompts from deepset, Lakera Gandalf, NotInject, and IFEval. The results are in `docs/benchmarks/prompt_injection.json`.
 * `PIGuardClassifier`, an optional neural classifier for prompt injection. Install it with the `piguard` extra.
 * `InputGuard`, `ConversationGuard`, and `CascadeClassifierGuard` accept any object that follows the new `SafetyClassifier` protocol. Findings from a custom classifier use the rule `input.classifier_adversarial`.
