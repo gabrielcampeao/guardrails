@@ -36,6 +36,7 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 * `OutputGuard` finds a system prompt that was reformatted with line breaks or invisible characters, and removes `<img>` tags, images without a protocol, images with nested brackets, and the opening tag of an unclosed script outside inline code. The scan takes linear time.
 * `ContextGuard` escapes the source of a document and any envelope tag inside its text.
 * Base64 is decoded without padding and with the URL alphabet.
+* A private key header repeated without a key after it no longer freezes `PrivacyVault`. 204 characters took more than five seconds.
 * `PrivacyVault` recognizes private keys with escaped line breaks and API keys that start with `sk-proj-` or `sk-ant-`.
 
 ### Fixed
