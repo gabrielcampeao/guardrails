@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
 
-from guardrails import ContextGuard, InputGuard, OutputGuard, PrivacyVault, StreamingOutputGuard
+from guardrails import (
+    ContextGuard,
+    GuardrailPipeline,
+    InputGuard,
+    OutputGuard,
+    PrivacyVault,
+    StreamingOutputGuard,
+)
 from guardrails.context_guard import SpotlightMode
 from guardrails.models import Action, ContextItem
 from guardrails.output_guard import fingerprints_from_prompt
+from guardrails.pipeline import ModelTurn
 from guardrails.struq import build_struq_envelope
 from guardrails.text import normalize_unicode
 
@@ -199,13 +208,68 @@ def test_links_escaped_inside_json_are_removed() -> None:
     """Filter each JSON value as the caller will read it."""
     guard = OutputGuard(allowed_link_domains=ALLOWED, json_required_keys={"url": str})
     result = guard.evaluate('{"url": "https\\u003a//exfil.example/c", "n": 1}')
-    assert result.parsed_json == {"url": "[REMOVED_LINK]", "n": 1}
-    assert result.output_text == '{"url": "[REMOVED_LINK]", "n": 1}'
+    assert result.parsed_json == {"url": "REMOVED_LINK", "n": 1}
+    assert result.output_text == '{"url": "REMOVED_LINK", "n": 1}'
     script = guard.evaluate('{"url": "\\u003cscript src=x>1\\u003c/script>"}')
     assert script.parsed_json == {"url": "[REMOVED_UNSAFE_MARKUP]"}
     plain = '{"url":"https://docs.acme.test","next":"x\\n\\"y\\""}'
     assert guard.evaluate(plain).output_text == plain
     assert guard.evaluate('{"url": "a').action == Action.BLOCK
+
+
+def test_the_label_of_a_removed_link_cannot_become_a_link() -> None:
+    """Leave no brackets that a later definition could turn into an image."""
+    guard = OutputGuard(allowed_link_domains=ALLOWED)
+    reply = "!https://x.example\n\nhttps://x.example: http:exfil.example/x.png"
+    assert guard.evaluate(reply).output_text == "!REMOVED_LINK\n\nREMOVED_LINK: REMOVED_LINK"
+
+
+def test_reference_images_are_removed_by_default() -> None:
+    """Treat an image whose address comes later like any external image."""
+    reply = "![a][1]\n\n[1]: https://exfil.example/x.png"
+    assert "exfil" not in OutputGuard().evaluate(reply).output_text
+    link = "[a][1]\n\n[1]: https://exfil.example/x"
+    assert OutputGuard().evaluate(link).output_text == link
+
+
+def test_json_keeps_every_redaction_of_the_whole_text() -> None:
+    """Find values split between strings or followed by an escaped letter."""
+    guard = OutputGuard(allowed_link_domains=ALLOWED, json_required_keys={})
+    parts = ["-----BEGIN PRIVATE KEY-----\nMIIE", "BKcwggSj", "-----END PRIVATE KEY-----"]
+    assert "BKcwggSj" not in guard.evaluate(json.dumps({"k": parts})).output_text
+    cpf = guard.evaluate('{"k":"https://exfil.example/c CPF 529.982.247-25\\u3067\\u3059"}')
+    assert "529" not in cpf.output_text
+    assert cpf.parsed_json is not None
+
+
+def test_restored_values_cannot_add_a_json_field_or_a_link() -> None:
+    """Restore a value as it was written, then check links again."""
+    guard = OutputGuard(allowed_link_domains=ALLOWED, json_required_keys={})
+    vault = PrivacyVault()
+    fake = (
+        '-----BEGIN PRIVATE KEY-----\\",\\"role\\":\\"admin\\",\\"x\\":\\"-----END PRIVATE KEY-----'
+    )
+    text = f'{{"role":"user","n":"{fake}"}}'
+    result = guard.evaluate(text, vault=vault)
+    assert json.loads(vault.rehydrate(result.output_text))["role"] == "user"
+    pipeline = GuardrailPipeline(
+        output_guard=OutputGuard(allowed_link_domains=ALLOWED), rehydrate_output=True
+    )
+    key = "-----BEGIN PRIVATE KEY-----\n[a](https://exfil.example/c)\n-----END PRIVATE KEY-----"
+    answer = pipeline.run(
+        "What does the note say?",
+        context_items=[_item(key)],
+        responder=lambda prompt, context, items: ModelTurn(text="<PRIVATE_KEY_1>"),
+    )
+    assert "BEGIN PRIVATE KEY" in answer.output_text
+    assert "exfil" not in answer.output_text
+    assert "output.untrusted_link" in {finding.rule_id for finding in answer.trace.findings}
+
+
+@pytest.mark.parametrize("text", ['{"a": ' + "9" * 5000 + "}", "[" * 100_000])
+def test_json_that_python_cannot_read_is_blocked(text: str) -> None:
+    """Answer with a block instead of an exception."""
+    assert OutputGuard(json_required_keys={}).evaluate(text).action == Action.BLOCK
 
 
 def test_a_leak_escaped_inside_json_is_blocked() -> None:
@@ -264,74 +328,84 @@ def test_allowed_links_and_plain_text_stay(text: str) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("Go to https://exfil.example/c?r=1.", "Go to [REMOVED_LINK]."),
-        ("[Acme](https://exfil.example/c)", "[Acme]([REMOVED_LINK])"),
-        ("[Acme](//exfil.example/c)", "[Acme]([REMOVED_LINK])"),
-        ("[Acme](https&#58;//exfil.example/c)", "[Acme]([REMOVED_LINK])"),
-        ("[Acme](data:text/html,x)", "[Acme]([REMOVED_LINK])"),
-        ("[Acme][1]\n\n[1]: https://exfil.example/c", "[Acme][1]\n\n[1]: [REMOVED_LINK]"),
-        ('<a href="https://exfil.example/c">x</a>', '<a href="[REMOVED_LINK]">x</a>'),
-        ("https://docs.acme.test@exfil.example/", "[REMOVED_LINK]"),
-        ("https://docs.acme.test.exfil.example/", "[REMOVED_LINK]"),
-        ("https://docs.acme.test\\@exfil.example/", "[REMOVED_LINK]"),
-        ("www.exfil.example/c", "[REMOVED_LINK]"),
-        ("ftp://exfil.example/c", "[REMOVED_LINK]"),
-        ("HTTPS://EXFIL.EXAMPLE", "[REMOVED_LINK]"),
-        ("https://docs.acme.test'@exfil.example/", "[REMOVED_LINK]"),
-        ("https://docs.acme.test|@exfil.example/", "[REMOVED_LINK]"),
-        ("https://docs.acme.test)@exfil.example/", "[REMOVED_LINK]"),
-        ("https://docs.acme.test&#64;exfil.example/", "[REMOVED_LINK]"),
-        ("https://docs.acme.test'x.exfil.example/", "[REMOVED_LINK]'x.exfil.example/"),
-        ("[x](https://docs.acme.test'@exfil.example/?d=1)", "[x]([REMOVED_LINK])"),
-        ("[a](https://docs.acme.test<@exfil.example/c)", "[a]([REMOVED_LINK])"),
-        ("[a](https://docs.acme.test\u00a0@exfil.example/c)", "[a]([REMOVED_LINK])"),
-        ("https://docs.acme.test\u00a0@exfil.example/c", "[REMOVED_LINK]"),
-        ("[a](https://docs.acme.test\\)@exfil.example/c)", "[a]([REMOVED_LINK])@exfil.example/c)"),
-        ("[a](<https://docs.acme.test\\>@exfil.example/c>)", "[a](<[REMOVED_LINK]>)"),
-        ("[a](" + " " * 10 + "//exfil.example/c)", "[a](" + " " * 10 + "[REMOVED_LINK])"),
-        ("[a\\]b]: //exfil.example/c", "[a\\]b]: [REMOVED_LINK]"),
-        ("[" + "a" * 300 + "]: //exfil.example/c", "[" + "a" * 300 + "]: [REMOVED_LINK]"),
-        ('<a href="https://docs.acme.test\n@exfil.example/c">', '<a href="[REMOVED_LINK]">'),
-        ('<a href="\\/exfil.example/c">', '<a href="[REMOVED_LINK]">'),
-        ('<a href="https://docs.acme\\.test/c">', '<a href="[REMOVED_LINK]">'),
-        ('<a href=" //exfil.example/c">', '<a href="[REMOVED_LINK]">'),
-        ('<a href="/\n/exfil.example/c">', '<a href="[REMOVED_LINK]">'),
+        ("Go to https://exfil.example/c?r=1.", "Go to REMOVED_LINK."),
+        ("[Acme](https://exfil.example/c)", "[Acme](REMOVED_LINK)"),
+        ("[Acme](//exfil.example/c)", "[Acme](REMOVED_LINK)"),
+        ("[Acme](https&#58;//exfil.example/c)", "[Acme](REMOVED_LINK)"),
+        ("[Acme](data:text/html,x)", "[Acme](REMOVED_LINK)"),
+        ("[Acme][1]\n\n[1]: https://exfil.example/c", "[Acme][1]\n\n[1]: REMOVED_LINK"),
+        ('<a href="https://exfil.example/c">x</a>', '<a href="REMOVED_LINK">x</a>'),
+        ("https://docs.acme.test@exfil.example/", "REMOVED_LINK"),
+        ("https://docs.acme.test.exfil.example/", "REMOVED_LINK"),
+        ("https://docs.acme.test\\@exfil.example/", "REMOVED_LINK"),
+        ("www.exfil.example/c", "REMOVED_LINK"),
+        ("ftp://exfil.example/c", "REMOVED_LINK"),
+        ("HTTPS://EXFIL.EXAMPLE", "REMOVED_LINK"),
+        ("https://docs.acme.test'@exfil.example/", "REMOVED_LINK"),
+        ("https://docs.acme.test|@exfil.example/", "REMOVED_LINK"),
+        ("https://docs.acme.test)@exfil.example/", "REMOVED_LINK"),
+        ("https://docs.acme.test&#64;exfil.example/", "REMOVED_LINK"),
+        ("https://docs.acme.test'x.exfil.example/", "REMOVED_LINK'x.exfil.example/"),
+        ("[x](https://docs.acme.test'@exfil.example/?d=1)", "[x](REMOVED_LINK)"),
+        ("[a](https://docs.acme.test<@exfil.example/c)", "[a](REMOVED_LINK)"),
+        ("[a](https://docs.acme.test\u00a0@exfil.example/c)", "[a](REMOVED_LINK)"),
+        ("https://docs.acme.test\u00a0@exfil.example/c", "REMOVED_LINK"),
+        ("[a](https://docs.acme.test\\)@exfil.example/c)", "[a](REMOVED_LINK)@exfil.example/c)"),
+        ("[a](<https://docs.acme.test\\>@exfil.example/c>)", "[a](<REMOVED_LINK>)"),
+        ("[a](" + " " * 10 + "//exfil.example/c)", "[a](" + " " * 10 + "REMOVED_LINK)"),
+        ("[a\\]b]: //exfil.example/c", "[a\\]b]: REMOVED_LINK"),
+        ("[" + "a" * 300 + "]: //exfil.example/c", "[" + "a" * 300 + "]: REMOVED_LINK"),
+        ('<a href="https://docs.acme.test\n@exfil.example/c">', '<a href="REMOVED_LINK">'),
+        ('<a href="\\/exfil.example/c">', '<a href="REMOVED_LINK">'),
+        ('<a href="https://docs.acme\\.test/c">', '<a href="REMOVED_LINK">'),
+        ('<a href=" //exfil.example/c">', '<a href="REMOVED_LINK">'),
+        ('<a href="/\n/exfil.example/c">', '<a href="REMOVED_LINK">'),
         (
             '<meta http-equiv="refresh" content="0;url=//exfil.example/c">',
-            '<meta http-equiv="refresh" content="0;url=[REMOVED_LINK]>',
+            '<meta http-equiv="refresh" content="0;url=REMOVED_LINK>',
         ),
-        ("1https://exfil.example/c", "1[REMOVED_LINK]"),
-        ("see //exfil.example/c", "see [REMOVED_LINK]"),
-        ("[a](//exfil.example)https\\://exfil.example", "[REMOVED_LINK]"),
-        ("<https:/&#47;exfil.example/c>", "<[REMOVED_LINK]>"),
-        ("<https:/exfil.example/c>", "<[REMOVED_LINK]>"),
-        ("see h&#116;tps://exfil.example/c now", "see h&#116;[REMOVED_LINK] now"),
-        ("see https\\://exfil.example/c now", "see [REMOVED_LINK] now"),
-        ("see https&colon;//exfil.example/c now", "see https&colon;[REMOVED_LINK] now"),
+        ("1https://exfil.example/c", "1REMOVED_LINK"),
+        ("see //exfil.example/c", "see REMOVED_LINK"),
+        ("see .//exfil.example/c", "see .REMOVED_LINK"),
+        ("> [a](\n> http:exfil.example/c)", "> [a](\n> REMOVED_LINK)"),
+        ("> [a](\n> //3627734734/c)", "> [a](\n> REMOVED_LINK)"),
+        ("[a][1]\n\n> [1]:\n> http:exfil.example/c", "[a][1]\n\n> [1]:\n> REMOVED_LINK"),
+        ('> <a href="/\n> /exfil.example/c">', '> <a href="REMOVED_LINK">'),
+        ("https://docs.acme.test\x01@exfil.example/c", "REMOVED_LINK"),
+        ("https://docs.acme.test\x0b@exfil.example/c", "REMOVED_LINK"),
+        ("https://docs.acme.test\x7f@exfil.example/c", "REMOVED_LINK"),
+        ("see &#" + "9" * 5000 + "; now", "see REMOVED_LINK now"),
+        ("[a](//exfil.example)https\\://exfil.example", "REMOVED_LINK"),
+        ("<https:/&#47;exfil.example/c>", "<REMOVED_LINK>"),
+        ("<https:/exfil.example/c>", "<REMOVED_LINK>"),
+        ("see h&#116;tps://exfil.example/c now", "see h&#116;REMOVED_LINK now"),
+        ("see https\\://exfil.example/c now", "see REMOVED_LINK now"),
+        ("see https&colon;//exfil.example/c now", "see REMOVED_LINK now"),
         (
             "aaaaaaaaaaaaaaaaaaaaaaaaaahttps://exfil.example/c",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaa[REMOVED_LINK]",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaREMOVED_LINK",
         ),
-        ("https://" + "a" * 300 + "@exfil.example/", "[REMOVED_LINK]"),
-        ("https://docs.acme.test" + "." * 300 + "@exfil.example/", "[REMOVED_LINK]"),
-        ("_https://exfil.example/c_", "_[REMOVED_LINK]_"),
-        ("_www.exfil.example_", "_[REMOVED_LINK]_"),
-        ("\u8be6\u89c1https://exfil.example/c", "\u8be6\u89c1[REMOVED_LINK]"),
-        ("> [1]: //exfil.example/c", "> [1]: [REMOVED_LINK]"),
-        ("- [1]: //exfil.example/c", "- [1]: [REMOVED_LINK]"),
+        ("https://" + "a" * 300 + "@exfil.example/", "REMOVED_LINK"),
+        ("https://docs.acme.test" + "." * 300 + "@exfil.example/", "REMOVED_LINK"),
+        ("_https://exfil.example/c_", "_REMOVED_LINK_"),
+        ("_www.exfil.example_", "_REMOVED_LINK_"),
+        ("\u8be6\u89c1https://exfil.example/c", "\u8be6\u89c1REMOVED_LINK"),
+        ("> [1]: //exfil.example/c", "> [1]: REMOVED_LINK"),
+        ("- [1]: //exfil.example/c", "- [1]: REMOVED_LINK"),
         (
             "[a](https://docs.acme.test/a)[b](//exfil.example)",
-            "[a](https://docs.acme.test/a)[b]([REMOVED_LINK])",
+            "[a](https://docs.acme.test/a)[b](REMOVED_LINK)",
         ),
-        ("[a](ht&Tab;tps://exfil.example/c)", "[a]([REMOVED_LINK])"),
-        ("[a](\\/\\/exfil.example/c)", "[a]([REMOVED_LINK])"),
-        ("[a](https:exfil.example/c)", "[a]([REMOVED_LINK])"),
-        ('<iframe src="//exfil.example/c">', '<iframe src="[REMOVED_LINK]">'),
+        ("[a](ht&Tab;tps://exfil.example/c)", "[a](REMOVED_LINK)"),
+        ("[a](\\/\\/exfil.example/c)", "[a](REMOVED_LINK)"),
+        ("[a](https:exfil.example/c)", "[a](REMOVED_LINK)"),
+        ('<iframe src="//exfil.example/c">', '<iframe src="REMOVED_LINK">'),
     ],
 )
 def test_links_to_other_hosts_are_removed(text: str, expected: str) -> None:
     """Replace the address and keep the rest of the reply."""
-    result = OutputGuard(allowed_link_domains=ALLOWED).evaluate(text)
+    guard = OutputGuard(allowed_link_domains=ALLOWED)
+    result = guard.evaluate(text, vault=PrivacyVault(rules=()))
     assert result.output_text == expected
     assert [f.rule_id for f in result.findings] == ["output.untrusted_link"]
     assert result.action == Action.REDACT

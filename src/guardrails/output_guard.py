@@ -21,7 +21,6 @@ from guardrails.text import (
 
 CITATION_RE = re.compile(r"\[(\d+)\]")
 NUMERIC_CLAIM_RE = re.compile(r"\b\d+(?:\.\d+)?%?\b")
-LEAK = "system_prompt_leakage"
 JSON_STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"?')
 LIST_MARKER_RE = re.compile(r"^[\s>#*+-]*(?:\d{1,3}[.)]\s+)?")
 MIN_PROTECTED_SENTENCE = 32
@@ -59,6 +58,14 @@ def fingerprints_from_prompt(system_prompt: str) -> tuple[str, ...]:
     lines = (LIST_MARKER_RE.sub("", line) for line in system_prompt.splitlines())
     sentences = (sentence for line in lines for sentence in split_sentences(line))
     return tuple(dict.fromkeys(s for s in sentences if len(s) >= MIN_PROTECTED_SENTENCE))
+
+
+def _read_json_string(literal: str) -> str | None:
+    try:
+        value = json.loads(literal)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, str) else None
 
 
 def verify_grounding(
@@ -159,23 +166,40 @@ class OutputGuard:
         started = time.perf_counter()
         findings: list[Finding] = []
         working = output_text
-        active_vault = vault or PrivacyVault(scope="output_ephemeral")
-        is_json = self.json_required_keys is not None
-        if is_json:
-            working = JSON_STRING_RE.sub(
-                lambda match: self._clean_json_string(match[0], active_vault, findings), working
+        leaked = self._leaks_system_prompt(working)
+        if not leaked and self.json_required_keys is not None:
+            leaked = any(
+                self._leaks_system_prompt(_read_json_string(match[0]) or "")
+                for match in JSON_STRING_RE.finditer(working)
+                if "\\" in match[0]
             )
-        if not any(finding.category == LEAK for finding in findings):
-            working = self._clean(working, active_vault, findings, check_links=not is_json)
-        if any(finding.category == LEAK for finding in findings):
+        if leaked:
+            findings.append(
+                Finding(
+                    checkpoint=Checkpoint.OUTPUT,
+                    category="system_prompt_leakage",
+                    rule_id="output.system_prompt_leak",
+                    severity=Severity.CRITICAL,
+                    score=1.0,
+                    message="Generated output leaked confidential system prompt instructions",
+                )
+            )
             return OutputGuardResult(
                 action=Action.BLOCK,
                 output_text="",
-                findings=tuple(finding for finding in findings if finding.category == LEAK),
+                findings=tuple(findings),
                 grounding=None,
                 parsed_json=None,
                 latency_ms=(time.perf_counter() - started) * 1000.0,
             )
+
+        working = self._remove_markup(working, findings)
+        active_vault = vault or PrivacyVault(scope="output_ephemeral")
+        working, pii_findings = active_vault.redact(
+            working, checkpoint=Checkpoint.OUTPUT, view=fold_lookalikes(working)
+        )
+        findings.extend(pii_findings)
+        working = self.remove_active_content(working, findings)
 
         parsed_json: dict[str, Any] | None = None
         if self.json_required_keys is not None:
@@ -244,61 +268,55 @@ class OutputGuard:
             latency_ms=(time.perf_counter() - started) * 1000.0,
         )
 
-    def _clean(
-        self, text: str, vault: PrivacyVault, findings: list[Finding], *, check_links: bool
-    ) -> str:
-        if self._leaks_system_prompt(text):
-            findings.append(
-                Finding(
-                    checkpoint=Checkpoint.OUTPUT,
-                    category=LEAK,
-                    rule_id="output.system_prompt_leak",
-                    severity=Severity.CRITICAL,
-                    score=1.0,
-                    message="Generated output leaked confidential system prompt instructions",
-                )
-            )
-            return ""
+    def remove_active_content(self, text: str, findings: list[Finding]) -> str:
+        """Remove external images, scripts and links to other hosts, adding what was found.
+
+        With a JSON contract each string is read as the caller will decode it.
+        """
+        if self.json_required_keys is None:
+            return self._remove_links(self._remove_markup(text, findings), findings)
+
+        def clean(match: re.Match[str]) -> str:
+            value = _read_json_string(match[0])
+            if value is None:
+                return match[0]
+            cleaned = self._remove_links(self._remove_markup(value, findings), findings)
+            return match[0] if cleaned == value else json.dumps(cleaned)
+
+        return JSON_STRING_RE.sub(clean, self._remove_markup(text, findings))
+
+    def _remove_markup(self, text: str, findings: list[Finding]) -> str:
         markup = scan_markup(text)
-        if markup.spans:
+        if not markup.spans:
+            return text
+        findings.append(
+            Finding(
+                checkpoint=Checkpoint.OUTPUT,
+                category="improper_output_handling",
+                rule_id="output.unsafe_markdown_or_xss",
+                severity=Severity.HIGH,
+                score=0.95,
+                message="Removed external image beacon or executable script tag in output",
+            )
+        )
+        return remove_markup(text, markup)
+
+    def _remove_links(self, text: str, findings: list[Finding]) -> str:
+        if self.allowed_link_domains is None:
+            return text
+        cleaned = remove_links(text, self.allowed_link_domains)
+        if cleaned != text:
             findings.append(
                 Finding(
                     checkpoint=Checkpoint.OUTPUT,
                     category="improper_output_handling",
-                    rule_id="output.unsafe_markdown_or_xss",
-                    severity=Severity.HIGH,
-                    score=0.95,
-                    message="Removed external image beacon or executable script tag in output",
+                    rule_id="output.untrusted_link",
+                    severity=Severity.MEDIUM,
+                    score=0.9,
+                    message="Removed a link to a host outside the allowed list",
                 )
             )
-            text = remove_markup(text, markup)
-        if check_links and self.allowed_link_domains is not None:
-            without_links = remove_links(text, self.allowed_link_domains)
-            if without_links != text:
-                findings.append(
-                    Finding(
-                        checkpoint=Checkpoint.OUTPUT,
-                        category="improper_output_handling",
-                        rule_id="output.untrusted_link",
-                        severity=Severity.MEDIUM,
-                        score=0.9,
-                        message="Removed a link to a host outside the allowed list",
-                    )
-                )
-                text = without_links
-        cleaned, pii_findings = vault.redact(
-            text, checkpoint=Checkpoint.OUTPUT, view=fold_lookalikes(text)
-        )
-        findings.extend(pii_findings)
         return cleaned
-
-    def _clean_json_string(self, literal: str, vault: PrivacyVault, findings: list[Finding]) -> str:
-        try:
-            value = json.loads(literal)
-        except json.JSONDecodeError:
-            return literal
-        cleaned = self._clean(value, vault, findings, check_links=True)
-        return literal if cleaned == value else json.dumps(cleaned, ensure_ascii=False)
 
     def _leaks_system_prompt(self, text: str) -> bool:
         lowered = comparable_text(text)
@@ -313,6 +331,8 @@ class OutputGuard:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:
             return None, f"Output is not valid JSON: {exc.msg}"
+        except (ValueError, RecursionError):
+            return None, "Output JSON has a number too long or too many levels"
         if not isinstance(payload, dict):
             return None, "Output JSON root must be an object"
         for key, expected_type in contract.items():

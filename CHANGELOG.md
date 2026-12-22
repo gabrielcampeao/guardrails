@@ -9,7 +9,7 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 * `scripts/benchmark_prompt_injection.py` measures `InputGuard` on 1108 public prompts from deepset, Lakera Gandalf, NotInject, and IFEval. The results are in `docs/benchmarks/prompt_injection.json`.
 * `PIGuardClassifier`, an optional neural classifier for prompt injection. Install it with the `piguard` extra.
 * `InputGuard`, `ConversationGuard`, and `CascadeClassifierGuard` accept any object that follows the new `SafetyClassifier` protocol. Findings from a custom classifier use the rule `input.classifier_adversarial`.
-* `OutputGuard(allowed_link_domains=...)` replaces links to any other host with `[REMOVED_LINK]`. List exact host names. It is off by default and does not run in `StreamingOutputGuard`. It leaves `mailto:` and `tel:` links and addresses written without a scheme or `www.`.
+* `OutputGuard(allowed_link_domains=...)` replaces links to any other host with `REMOVED_LINK`. List exact host names. It is off by default and does not run in `StreamingOutputGuard`. It leaves `mailto:` and `tel:` links and addresses written without a scheme or `www.`. It reads Markdown and common HTML attributes, but it is not an HTML sanitizer: if your page renders raw HTML from the model, sanitize it too.
 * `fingerprints_from_prompt` lists the long sentences of a system prompt for `OutputGuard`. Add short secrets, such as an internal reference, by hand.
 * `PrivacyVault.redact` accepts a `view`, a cleaned copy of the text where values are searched.
 * `BenchmarkReport` has `tpr_interval` and `fpr_interval`, and `wilson_interval` is public.
@@ -23,6 +23,9 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 
 * Lookalike letters are folded only to search for attacks. `ContextGuard`, `InputGuard` and `build_struq_envelope` used to pass the folded text on, which turned an order the model could not read into one it followed. [Feint](https://github.com/gabrielcampeao/feint) found it: `IPI-010` failed in all 12 attempts under four other settings and worked in all three with this library on.
 * `OutputGuard` and `StreamingOutputGuard` find personal data written with lookalike letters.
+* `OutputGuard` removes the address of an image written as a reference (`![a][1]` with `[1]: https://...` below). It used to pass and load without a click.
+* `GuardrailPipeline(rehydrate_output=True)` checks images, scripts and links again after restoring values.
+* A JSON reply with a number too long or too many levels is blocked instead of raising an exception.
 * With `json_required_keys`, `OutputGuard` also checks each JSON value after decoding it. A script, a link or a protected phrase written with `\u` escapes used to pass.
 * A system prompt fingerprint shorter than 16 characters is enforced. It used to be ignored without a warning. One with fewer than 6 visible characters now raises `ValueError`.
 * `PrivacyVault` recognizes Stripe keys (`sk_live_`, `sk_test_`, `rk_live_`, `rk_test_`) and keys with a named prefix such as `sk-or-v1-`.

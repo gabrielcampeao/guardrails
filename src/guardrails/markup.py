@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import html
 import re
-from bisect import bisect_right
 from dataclasses import dataclass
 
 from guardrails.text import replace_spans
 
 REMOVED_MARKUP = "[REMOVED_UNSAFE_MARKUP]"
-REMOVED_LINK = "[REMOVED_LINK]"
+REMOVED_LINK = "REMOVED_LINK"
 ENCODED = r"&(?:#|colon|sol|bsol|tab|newline)"
 EXTERNAL_ADDRESS = rf"(?:https?:|[/\\]{{2}}|[^\s\"'<>()]{{0,40}}(?:{ENCODED}|\\[:/]))"
 BRACKET_RE = re.compile(r"\\[\s\S]|\n[ \t]*\n|!?\[|\]|`")
@@ -34,19 +33,19 @@ SCRIPT_TAG = (
 SCRIPT_OPEN_RE = re.compile(rf"(?P<quoted>`<script[^<>`]*>`)|{SCRIPT_TAG}", re.IGNORECASE)
 MAX_ADDRESS_CHARS = 256
 UP_TO = rf"{{0,{MAX_ADDRESS_CHARS}}}"
-WORD_ADDRESS = rf"[^\x00-\x20\x7f<]{UP_TO}"
+WORD_ADDRESS = rf"[^ \t\n\r\f<]{UP_TO}"
 LINK_TARGET_RE = re.compile(
-    rf"(?:(?P<link>\]\()|\]:)\s*"
+    rf"(?:(?P<link>\]\()|\]:)[\s>]*"
     rf"(?:<(?=(?P<angle>(?:\\.|[^<>\\\n]){UP_TO}))|(?=(?P<plain>[^\x00-\x20\x7f)]{UP_TO})))|"
     rf"<(?=(?P<auto>https?:[^\x00-\x20<>]{UP_TO}))|"
-    r"\b(?:(?P<attribute>href|action|formaction)|src|poster|background|ping|data|url)\s*=\s*"
+    r"\b(?:(?P<attribute>href|action|formaction)|src|srcset|poster|background|ping|data|url)\s*=[\s>]*"
     rf"(?:\"(?=(?P<double>[^\"]{UP_TO}))|'(?=(?P<single>[^']{UP_TO}))|"
-    rf"(?=(?P<unquoted>[^\x00-\x20>]{UP_TO})))",
+    rf"(?=(?P<unquoted>[^ \t\n\r\f>]{UP_TO})))",
     re.IGNORECASE,
 )
 BARE_LINK_RE = re.compile(
-    r"(?=https?:[/\\]{2}|(?<![a-z])[a-z][a-z0-9+.-]{1,20}:[/\\]{2}|(?<![a-z0-9./@-])www\.|"
-    r"(?<![\w./\\:-])//(?=[^\s/]{1,256}\.[^\s/]))"
+    r"(?=https?:[/\\\w@&%.\[]|(?<![a-z])[a-z][a-z0-9+.-]{1,20}:[/\\]{2}|(?<![a-z0-9./@-])www\.|"
+    r"(?<![a-z0-9/\\:])//(?=[^\s/]{1,256}\.[^\s/]))"
     rf"(?=(?P<bare>{WORD_ADDRESS}))",
     re.IGNORECASE,
 )
@@ -61,9 +60,10 @@ HOST = r"(?P<host>[^\W_]+(?:[.-]+[^\W_]+)*)\.?(?::\d{1,5})?"
 TARGET_HOST_RE = re.compile(HOST)
 BARE_HOST_RE = re.compile(HOST + r"(?:[^\w@%\\]|_)*(?:[^\S\x00-\x20][^@]*)?")
 MARKDOWN_ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
-CONTROL_RE = re.compile(r"[\x00-\x20]")
+CONTROL_RE = re.compile(r"[\r\n][\s>]*|[\x00-\x20\x7f]")
 LINK_END_RE = re.compile(r"[^\s<>\"'`)\]|]*")
-LINK_RUN_RE = re.compile(r"[^\x00-\x20\x7f<]+")
+LINK_RUN_RE = re.compile(r"[^ \t\n\r\f<]+")
+REFERENCE_RE = re.compile(rf"\]:[\s>]*(?:<\s*)?(?={EXTERNAL_ADDRESS})", re.IGNORECASE)
 SCRIPT_CLOSE_RE = re.compile(r"</script[^>]*>?", re.IGNORECASE)
 SCRIPT_URL_RE = re.compile(r"javascript:", re.IGNORECASE)
 
@@ -97,6 +97,10 @@ def scan_markup(text: str) -> MarkupScan:
             quoted.append(match.span())
             continue
         spans.append((match.start(), end))
+    if "![" in text:
+        for match in REFERENCE_RE.finditer(text):
+            address = LINK_RUN_RE.match(text, match.end())
+            spans.append((match.end(), address.end() if address else match.end()))
     for match in SCRIPT_URL_RE.finditer(text):
         spans.append(match.span())
         is_active = True
@@ -120,19 +124,19 @@ def remove_links(text: str, allowed_domains: frozenset[str]) -> str:
         any_scheme = match["link"] is not None or match["attribute"] is not None
         if _leads_outside(match[group], allowed, TARGET_HOST_RE, any_scheme=any_scheme):
             spans.append(match.span(group))
-    starts = [start for start, _ in spans]
-    for start, end in _bare_links(text, allowed):
-        target = bisect_right(starts, start) - 1
-        if target < 0 or start >= spans[target][1]:
-            spans.append((start, end))
+    text = replace_spans(text, spans, REMOVED_LINK)
+    text = replace_spans(text, _bare_links(text, allowed), REMOVED_LINK)
 
     def hide_encoded(run: re.Match[str]) -> str:
         if "&" not in run[0] and "\\" not in run[0]:
             return run[0]
-        decoded = html.unescape(MARKDOWN_ESCAPE_RE.sub(_drop_escape, run[0]))
+        try:
+            decoded = html.unescape(MARKDOWN_ESCAPE_RE.sub(_drop_escape, run[0]))
+        except ValueError:
+            return REMOVED_LINK
         return REMOVED_LINK if _bare_links(decoded, allowed) else run[0]
 
-    return LINK_RUN_RE.sub(hide_encoded, replace_spans(text, spans, REMOVED_LINK))
+    return LINK_RUN_RE.sub(hide_encoded, text)
 
 
 def _bare_links(text: str, allowed: set[str]) -> list[tuple[int, int]]:
