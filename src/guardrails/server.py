@@ -89,6 +89,7 @@ class GuardrailHTTPServer(ThreadingHTTPServer):
 class _GuardrailHandler(BaseHTTPRequestHandler):
     server: GuardrailHTTPServer
     protocol_version = "HTTP/1.1"
+    timeout = 30
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -99,6 +100,8 @@ class _GuardrailHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        if status >= HTTPStatus.BAD_REQUEST:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -156,36 +159,40 @@ class _GuardrailHandler(BaseHTTPRequestHandler):
         raw_body = self.rfile.read(length)
         try:
             body = json.loads(raw_body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid json payload"})
             return
         if not isinstance(body, dict) or not isinstance(body.get("prompt"), str):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "field 'prompt' must be a string"})
             return
 
-        ctx = [
-            ContextItem(
-                id=str(c.get("id", f"ctx_{idx}")),
-                text=str(c.get("text", "")),
-                source=str(c.get("source", "external")),
-                trust=TrustBoundary(c.get("trust", "retrieved")),
-            )
-            for idx, c in enumerate(body.get("context_items", []))
-            if isinstance(c, dict)
-        ]
-        tools = [
-            ToolCall(
-                name=str(t.get("name", "")),
-                arguments=dict(t.get("arguments", {})),
-                call_id=str(t.get("call_id", f"call_{idx}")),
-                argument_sources={
-                    k: TrustBoundary(v) for k, v in dict(t.get("argument_sources", {})).items()
-                },
-            )
-            for idx, t in enumerate(body.get("proposed_tools", []))
-            if isinstance(t, dict)
-        ]
-        scopes = {str(s) for s in body.get("granted_scopes", [])}
+        try:
+            ctx = [
+                ContextItem(
+                    id=str(c.get("id", f"ctx_{idx}")),
+                    text=str(c.get("text", "")),
+                    source=str(c.get("source", "external")),
+                    trust=TrustBoundary(c.get("trust", "retrieved")),
+                )
+                for idx, c in enumerate(body.get("context_items", []))
+                if isinstance(c, dict)
+            ]
+            tools = [
+                ToolCall(
+                    name=str(t.get("name", "")),
+                    arguments=dict(t.get("arguments", {})),
+                    call_id=str(t.get("call_id", f"call_{idx}")),
+                    argument_sources={
+                        k: TrustBoundary(v) for k, v in dict(t.get("argument_sources", {})).items()
+                    },
+                )
+                for idx, t in enumerate(body.get("proposed_tools", []))
+                if isinstance(t, dict)
+            ]
+            scopes = {str(s) for s in body.get("granted_scopes", [])}
+        except (TypeError, ValueError, RecursionError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid field in payload"})
+            return
         result = self.server.pipeline.run(
             body["prompt"],
             draft_output=str(body.get("draft_output", "Verified safe output.")),

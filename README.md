@@ -324,6 +324,7 @@ guardrails/
     integrations/judges.py               # LlamaGuardCompatibleJudge & OpenAIModerationJudge
     mcp_guard.py                         # MCPRegistryScanner docstring & SHA 256 rug pull guard
     models.py                            # Frozen dataclasses for traces, findings, and tools
+    markup.py                            # External image and script scanner
     output_guard.py                      # Leakage block, grounding check, XSS scrub & JSON
     pipeline.py                          # Multi checkpoint GuardrailPipeline orchestrator
     privacy.py                           # Luhn, CPF mod 11, cloud secrets & PrivacyVault

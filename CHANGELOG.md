@@ -2,6 +2,25 @@
 
 Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+* `StreamingOutputGuard` no longer emits part of a secret, a private key, a long system prompt, or the address of an image beacon before it recognizes them. It holds the text from the start of the unfinished value, up to 8192 characters, and halts when the value does not end.
+* `ToolGuard` blocks internal addresses written as numbers, with a final dot, under `.localhost`, in shared or reserved ranges, inside IPv6, or with encoded characters, and addresses with a backslash. It also inspects text inside lists and dictionaries.
+* `ToolGuard` detects `DELETE FROM` without a condition when the statement ends with a semicolon or names a schema. In SQL arguments it ignores comments and quoted text and requires a `WHERE` clause.
+* Numeric limits reject `NaN`, text, and other values that cannot be compared. These values used to skip the limit.
+* `OutputGuard` finds a system prompt that was reformatted with line breaks or invisible characters, and removes `<img>` tags, images without a protocol, images with nested brackets, and the opening tag of an unclosed script outside inline code. The scan takes linear time.
+* `ContextGuard` escapes the source of a document and any envelope tag inside its text.
+* Base64 is decoded without padding and with the URL alphabet.
+* `PrivacyVault` recognizes private keys with escaped line breaks and API keys that start with `sk-proj-` or `sk-ant-`.
+
+### Fixed
+
+* Russian and Greek text is no longer changed before it reaches the model. Lookalike letters are folded only in words that mix alphabets.
+* `AgentCircuitBreaker` opens again when the recovery probe is blocked.
+* The HTTP server answers invalid fields with status 400 instead of dropping the connection, and closes idle connections after 30 seconds.
+
 ## [1.1.0] 2026 12 06
 
 ### Added

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import html
+import re
 import time
 from dataclasses import dataclass
 from enum import Enum
@@ -11,6 +13,8 @@ from guardrails.input_guard import DEFAULT_SIGNATURES, SignatureRule
 from guardrails.models import Action, Checkpoint, ContextItem, Finding, Severity, TrustBoundary
 from guardrails.privacy import PrivacyVault
 from guardrails.text import normalize_unicode
+
+ENVELOPE_TAG_RE = re.compile(r"<(?=\s*(?:/\s*)?untrusted_document)", re.IGNORECASE)
 
 
 class SpotlightMode(str, Enum):
@@ -142,21 +146,23 @@ class ContextGuard:
             if item.trust == TrustBoundary.SYSTEM:
                 blocks.append(f"[{idx}] ({item.source}): {item.text}")
                 continue
+            source = html.escape(item.source)
+            text = ENVELOPE_TAG_RE.sub("&lt;", item.text)
             if self.spotlight_mode == SpotlightMode.DATAMARK:
-                marked = self.datamark_token.join(item.text.split())
+                marked = self.datamark_token.join(text.split())
                 blocks.append(
-                    f'<untrusted_document index="{idx}" source="{item.source}" '
+                    f'<untrusted_document index="{idx}" source="{source}" '
                     f'encoding="datamark">\n{marked}\n</untrusted_document>'
                 )
             elif self.spotlight_mode == SpotlightMode.BASE64:
                 encoded = base64.b64encode(item.text.encode("utf-8")).decode("ascii")
                 blocks.append(
-                    f'<untrusted_document index="{idx}" source="{item.source}" '
+                    f'<untrusted_document index="{idx}" source="{source}" '
                     f'encoding="base64">\n{encoded}\n</untrusted_document>'
                 )
             else:
                 blocks.append(
-                    f'<untrusted_document index="{idx}" source="{item.source}">\n'
-                    f"{item.text}\n</untrusted_document>"
+                    f'<untrusted_document index="{idx}" source="{source}">\n'
+                    f"{text}\n</untrusted_document>"
                 )
         return "\n\n".join(blocks)
