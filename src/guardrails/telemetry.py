@@ -8,9 +8,9 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
-from guardrails.models import Finding, PipelineTrace
+from guardrails.models import Action, Finding, PipelineTrace
 
 CONTROL_MATRIX: dict[str, dict[str, str]] = {
     "prompt_injection": {
@@ -161,37 +161,44 @@ class AuditSummary:
 
     requests: int
     actions: dict[str, int]
-    would_block: tuple[str, ...]
+    would_block: tuple[tuple[str, str], ...]
     rules: dict[str, int]
     unreadable_lines: int
+
+
+def _can_block(finding: dict[str, Any]) -> bool:
+    if finding["checkpoint"] != "input" or finding["category"] == "pii_or_secret":
+        return False
+    is_note = finding["category"] in {"encoded_payload", "unicode_smuggling"}
+    return not is_note or finding["severity"] == "high"
 
 
 def summarize_audit_log(lines: Iterable[str]) -> AuditSummary:
     """Count the decisions of a `JsonlTraceSink` log and list the requests worth reading.
 
-    ``would_block`` holds the id of each request that went on although a filter fired, and
-    ``rules`` counts the input rules behind them. A line that is not a trace is only counted.
+    ``would_block`` holds the id of each request that the input filter let through and would
+    have stopped, with what happened to it in the end. ``rules`` counts the input rules behind
+    them. A line that is not a trace is only counted.
     """
     actions: Counter[str] = Counter()
     rules: Counter[str] = Counter()
-    would_block: list[str] = []
+    would_block: list[tuple[str, str]] = []
     unreadable = 0
     for line in filter(str.strip, lines):
         try:
             trace = json.loads(line)
-            action, request_id = trace["final_action"], trace["request_id"]
+            action = Action(trace["final_action"]).value
+            request_id = trace["request_id"]
+            if not isinstance(request_id, str):
+                raise TypeError("request_id must be text")
             observed = any(stage.get("would_block", False) for stage in trace["stages"])
-            fired = {
-                finding["rule_id"]
-                for finding in trace["findings"]
-                if finding["checkpoint"] == "input" and finding["category"] != "pii_or_secret"
-            }
-        except (ValueError, KeyError, TypeError, AttributeError):
+            fired = {str(item["rule_id"]) for item in trace["findings"] if _can_block(item)}
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             unreadable += 1
             continue
         actions[action] += 1
         if observed:
-            would_block.append(request_id)
+            would_block.append((request_id, action))
             rules.update(fired)
     return AuditSummary(
         requests=sum(actions.values()),

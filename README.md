@@ -159,8 +159,8 @@ The rates above do not say whether to turn the filter on. That depends on how ma
 | Default, `block_on="all"` | 30 to 91 | 6,094 (4,376 to 8,432) | 67 to 203 |
 | `block_on="all"` with PIGuard | 67 to 96 | 16,619 (13,726 to 19,990) | 174 to 249 |
 
-* **With the default filter, almost every block is a mistake.** Half of its blocks would be right only if attacks were 6% to 17% of the traffic. This is the [base rate fallacy](https://doi.org/10.1145/357830.357849), and a stronger classifier does not remove it: PIGuard stops more attacks and turns away almost three times as many honest people.
-* **For an assistant open to the public, use `block_on="rules"`.** The signatures blocked 1 of the 936 harmless prompts in this benchmark. The classifier still records what it would have blocked, and the limits on tools do the heavy work.
+* **With the default filter, almost every block is a mistake.** Half of its blocks would be right only if attacks were 6% to 17% of the traffic. This is the [base rate fallacy](https://doi.org/10.1145/357830.357849), and a stronger classifier does not remove it: PIGuard stops more attacks and turns away almost three times as many honest messages on IFEval.
+* **For an assistant open to the public, use `block_on="rules"`.** The signatures blocked 1 of the 936 harmless prompts in this benchmark. They also miss most attacks: 60 of 60 from deepset and 82 of 112 from Gandalf. Set limits on the tools first, because those limits hold when the filter misses. The classifier still records what it would have blocked.
 * **Keep `block_on="all"` where a refusal is cheap** and an attack is likely, such as a batch job that reads text from strangers and can send a refused item to a person.
 
 IFEval holds instructions written to test models, not messages from your users, so measure your own traffic before you decide:
@@ -180,11 +180,11 @@ After some days, `guardrails report traces/audit.jsonl` counts the requests that
 requests: 4 (allow 2, block 1, redact 1)
 would have been blocked: 1 (25.0%, 95% interval 4.6% to 69.9%)
   input.naive_bayes_adversarial: 1
-requests to read:
-  r2
+requests to read, with what happened to them:
+  r2: redact
 ```
 
-Read the messages it lists. If nearly all of them are honest, that share is the price of letting the classifier block. The log holds request ids and rules but not the prompt, so pass your own `request_id` to `pipeline.run` to find each message. `block_on="nothing"` makes the signatures observe too. The limits on length, tools and output are enforced in every setting.
+Read the messages it lists. If nearly all of them are honest, that share is the price of letting the classifier block. A request that ends in `block` was stopped by another layer. The log holds ids, rules and tool names but not the messages, so pass your own `request_id` to `pipeline.run`, or keep the one in the result, to find each message. `block_on="nothing"` makes the signatures observe too. The limits on length, tools and output are enforced in every setting.
 
 ### Aegis Pay scenarios
 

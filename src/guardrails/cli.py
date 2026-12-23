@@ -115,6 +115,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         server = create_server(pipeline, host=args.host, port=args.port)
         print(f"Guardrail Inspector listening on http://{args.host}:{args.port}")
+        print(f"Prompt signals that block: {args.block_on}")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -122,7 +123,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "report":
-        with args.trace_file.open(encoding="utf-8") as handle:
+        with args.trace_file.open(encoding="utf-8", errors="replace") as handle:
             summary = summarize_audit_log(handle)
         if not summary.requests:
             print(f"{args.trace_file} has no traces", file=sys.stderr)
@@ -136,13 +137,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"95% interval {low:.1%} to {high:.1%})"
         )
         for rule, count in summary.rules.items():
-            print(f"  {rule}: {count}")
+            print(f"  {ascii(rule)[1:-1]}: {count}")
         if summary.unreadable_lines:
             print(f"lines that could not be read: {summary.unreadable_lines}")
         if summary.would_block:
-            print("requests to read:")
-        for request_id in summary.would_block:
-            print(f"  {request_id}")
+            print("requests to read, with what happened to them:")
+        for request_id, action in summary.would_block:
+            print(f"  {ascii(request_id)[1:-1]}: {action}")
         return 0
 
     return 2

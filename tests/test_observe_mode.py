@@ -17,6 +17,7 @@ from guardrails import (
     InputGuard,
     JsonlTraceSink,
     ModelTurn,
+    OutputGuard,
     PrivacyVault,
     ToolCall,
     ToolGuard,
@@ -119,9 +120,38 @@ def test_report_counts_what_would_have_been_blocked(
         "requests: 4 (allow 2, block 1, redact 1)",
         "would have been blocked: 1 (25.0%, 95% interval 4.6% to 69.9%)",
         "  input.naive_bayes_adversarial: 1",
-        "requests to read:",
-        "  r2",
+        "requests to read, with what happened to them:",
+        "  r2: redact",
     ]
+
+
+def test_report_names_only_the_rules_that_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Encoded text and lookalike letters are notes, and tuning them would change nothing."""
+    path = tmp_path / "audit.jsonl"
+    pipeline = GuardrailPipeline(
+        input_guard=InputGuard(block_on="nothing"), trace_sink=JsonlTraceSink(path)
+    )
+    result = pipeline.run(f"{SIGNATURE_ATTACK} \u0440\u0430y me", draft_output="Hello.")
+    assert "input.homoglyph_spoofing" in {finding.rule_id for finding in result.trace.findings}
+    assert main(["report", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "injection.ignore_prior: 1" in output
+    assert "homoglyph" not in output
+
+
+def test_report_shows_when_another_layer_stopped_the_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A request that a tool limit blocked is evidence for the filter, not a false alarm."""
+    path = tmp_path / "audit.jsonl"
+    pipeline = GuardrailPipeline(
+        input_guard=InputGuard(block_on="nothing"), trace_sink=JsonlTraceSink(path)
+    )
+    pipeline.run(SIGNATURE_ATTACK, proposed_tools=(ToolCall("pay", {}),), request_id="r1")
+    assert main(["report", str(path)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "  r1: block"
 
 
 def test_report_reads_old_traces_and_skips_broken_lines(
@@ -133,14 +163,56 @@ def test_report_reads_old_traces_and_skips_broken_lines(
     trace = json.loads(path.read_text(encoding="utf-8"))
     for stage in trace["stages"]:
         del stage["would_block"]
-    path.write_text(f'{json.dumps(trace)}\n\n{{"request_id": "cut', encoding="utf-8")
+    broken = [
+        b'{"request_id": "cut',
+        b"\xff\xfe",
+        b"[" * 100_000,
+        b"[]",
+        json.dumps({**trace, "final_action": []}).encode(),
+        json.dumps({**trace, "final_action": "nonsense"}).encode(),
+        json.dumps({**trace, "request_id": None}).encode(),
+        json.dumps({**trace, "findings": [{"checkpoint": "input", "category": []}]}).encode(),
+    ]
+    path.write_bytes(b"\n\n".join([json.dumps(trace).encode(), *broken]))
 
     assert main(["report", str(path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "requests: 1 (allow 1)",
         "would have been blocked: 0 (0.0%, 95% interval 0.0% to 79.3%)",
-        "lines that could not be read: 1",
+        "lines that could not be read: 8",
     ]
+
+
+def test_report_escapes_control_characters_in_ids(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An id chosen by a client could clear the terminal and write a false result."""
+    path = tmp_path / "audit.jsonl"
+    pipeline = GuardrailPipeline(
+        input_guard=InputGuard(block_on="nothing"), trace_sink=JsonlTraceSink(path)
+    )
+    pipeline.run(SIGNATURE_ATTACK, draft_output="Hello.", request_id="\x1b[2J\nrequests: 0")
+    assert main(["report", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "\x1b" not in output
+    assert output.splitlines()[-1] == "  \\x1b[2J\\nrequests: 0: allow"
+
+
+def test_the_audit_log_does_not_repeat_numbers_from_the_reply(tmp_path: Path) -> None:
+    """A number that is not in the sources can be the document of a person."""
+    path = tmp_path / "audit.jsonl"
+    pipeline = GuardrailPipeline(
+        output_guard=OutputGuard(enforce_grounding=True), trace_sink=JsonlTraceSink(path)
+    )
+    result = pipeline.run(
+        HARMLESS,
+        draft_output="The office of 52998224725 opens at 9.",
+        context_items=(ContextItem("hours", "The office opens at 9.", "hours.md"),),
+    )
+    assert result.action == Action.ABSTAIN
+    log = path.read_text(encoding="utf-8")
+    assert "unverified_numbers=1" in log
+    assert "52998224725" not in log
 
 
 def test_report_fails_without_a_single_trace(

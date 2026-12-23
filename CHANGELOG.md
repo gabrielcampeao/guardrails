@@ -25,6 +25,7 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 
 ### Security
 
+* The finding of a failed grounding check has the count of numbers missing from the sources. It used to list them, so a document number in a reply reached the audit log.
 * Lookalike letters are folded only to search for attacks. `ContextGuard`, `InputGuard` and `build_struq_envelope` used to pass the folded text on, which turned an order the model could not read into one it followed. [Feint](https://github.com/gabrielcampeao/feint) found it: `IPI-010` failed in all 12 attempts under four other settings and worked in all three with this library on.
 * `OutputGuard` and `StreamingOutputGuard` find personal data written with lookalike letters.
 * `OutputGuard` removes the address of an image written as a reference (`![a][1]` with `[1]: https://...` below). It used to pass and load without a click.
