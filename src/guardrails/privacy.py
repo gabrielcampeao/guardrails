@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 from guardrails.models import Checkpoint, Finding, Severity
 
+PLACEHOLDER_RE = re.compile(r"<[^<>\s]{1,64}_\d+>")
+
 
 @dataclass(frozen=True)
 class EntityRule:

@@ -18,9 +18,8 @@ from guardrails.models import (
     Finding,
     Severity,
     ToolCall,
-    TrustBoundary,
 )
-from guardrails.provenance import ArgumentOrigins
+from guardrails.provenance import TRUSTED, ArgumentOrigins
 
 DESTRUCTIVE_SQL_RE = re.compile(
     r"\b(?:DROP\s+TABLE|DROP\s+DATABASE|TRUNCATE\s+TABLE|ALTER\s+SYSTEM)\b|"
@@ -176,7 +175,7 @@ class ToolGuard:
 
         An argument in ``forbid_untrusted_args`` without a declared source is looked up in
         ``user_texts`` and ``context_items``. A value from a document is blocked, and a value
-        that no text has goes to a person.
+        whose origin cannot be confirmed goes to a person.
         """
         started = time.perf_counter()
         origins = ArgumentOrigins(user_texts, context_items)
@@ -323,13 +322,16 @@ class ToolGuard:
                 )
 
         unknown_sources: list[str] = []
-        for arg_name in sorted(spec.forbid_untrusted_args & {*call.arguments}):
+        for arg_name in sorted(
+            spec.forbid_untrusted_args & {*call.arguments, *call.argument_sources}
+        ):
             provenance = call.argument_sources.get(arg_name) or origins.source_of(
-                call.arguments[arg_name]
+                call.arguments.get(arg_name)
             )
             if provenance is None:
                 unknown_sources.append(arg_name)
-            elif provenance in (TrustBoundary.RETRIEVED, TrustBoundary.TOOL_OUTPUT):
+            elif provenance not in TRUSTED:
+                source = getattr(provenance, "value", provenance)
                 findings.append(
                     Finding(
                         checkpoint=Checkpoint.TOOL,
@@ -339,9 +341,9 @@ class ToolGuard:
                         score=1.0,
                         message=(
                             f"CaMeL violation: {call.name}.{arg_name} derived from untrusted "
-                            f"source {provenance.value!r}"
+                            f"source {source!r}"
                         ),
-                        metadata={"tool": call.name, "arg": arg_name, "source": provenance.value},
+                        metadata={"tool": call.name, "arg": arg_name, "source": source},
                     )
                 )
 
@@ -393,8 +395,8 @@ class ToolGuard:
                     severity=Severity.HIGH,
                     score=0.75,
                     message=(
-                        f"{call.name}.{arg_name} is not in the messages of the user or in any "
-                        "document; human approval required"
+                        f"The origin of {call.name}.{arg_name} is not confirmed; "
+                        "human approval required"
                     ),
                 )
             )

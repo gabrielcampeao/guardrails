@@ -23,7 +23,7 @@ from guardrails.models import (
     ToolCall,
 )
 from guardrails.output_guard import OutputGuard
-from guardrails.privacy import PrivacyVault
+from guardrails.privacy import PLACEHOLDER_RE, PrivacyVault
 from guardrails.telemetry import TraceSink
 from guardrails.tool_guard import ToolGuard
 
@@ -236,7 +236,11 @@ class GuardrailPipeline:
                 user_texts=(
                     prompt,
                     in_res.sanitized_text,
-                    *(turn.content for turn in conversation_history if turn.role.lower() == "user"),
+                    *(
+                        PLACEHOLDER_RE.sub(" ", turn.content)
+                        for turn in conversation_history
+                        if turn.role.lower() == "user"
+                    ),
                 ),
                 context_items=(*context_items, *clean_context),
             )

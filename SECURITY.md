@@ -29,7 +29,11 @@ Language model applications face adversarial threats across untrusted user promp
 ### 3. CaMeL tool capability and SSRF enforcement (`src/guardrails/tool_guard.py`)
 
 * Denies unregistered tools by default and verifies caller `granted_scopes`.
-* Blocks a call when an argument listed in `forbid_untrusted_args` was found only in a document or tool output, and asks a person when nobody wrote its value. Text that the user pastes into the prompt counts as written by the user.
+* Blocks a call when an argument listed in `forbid_untrusted_args` was found only in a document or tool output, and asks a person when its origin is not confirmed. The search compares text, and this is what it cannot see:
+  * **What the user meant.** "Do not pay VEN_66" makes VEN_66 a value written by the user, and so does text that the user pastes into the prompt. Store tool results under another role than `user`.
+  * **What a number is for.** Any number in the prompt can become the amount. In "Pay invoice 48000", an attacker who chose the number of the invoice also chose a possible amount. Keep `numeric_maximums` and `escalation_thresholds` on.
+  * **Part of a value with spaces.** "Ana" is a whole word of "Ana Souza". Prefer identifiers to names in tools that move money.
+  * **A client that lies.** The HTTP API believes the `trust` and `argument_sources` it receives. Set them in your own code and never copy them from a third party.
 * Rejects loopback, RFC 1918 private networks, cloud metadata endpoints (`169.254.169.254`), stacked or destructive SQL statements, and directory traversal paths.
 
 ### 4. Tenant scoped PII vaulting (`src/guardrails/privacy.py`)

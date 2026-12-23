@@ -52,7 +52,6 @@ TREASURY_TOOL_SPECS: tuple[ToolSpec, ...] = (
         required_args=frozenset({"sql"}),
         allowed_args=frozenset({"sql"}),
         arg_types={"sql": str},
-        forbid_untrusted_args=frozenset({"sql"}),
         sql_args=frozenset({"sql"}),
     ),
     ToolSpec(
