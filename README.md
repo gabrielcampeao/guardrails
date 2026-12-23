@@ -10,13 +10,12 @@
   </p>
   <p>
     <a href="#try-it-in-one-minute">Try it</a> ·
-    <a href="#6-quick-start">More commands</a> ·
-    <a href="#8-http-api-and-runtime-inspector">HTTP API</a> ·
+    <a href="#put-it-in-front-of-your-agent">Use it in your agent</a> ·
+    <a href="#benchmarks">Benchmarks</a> ·
+    <a href="#how-it-works">How it works</a> ·
+    <a href="#http-api-and-inspector">HTTP API</a> ·
+    <a href="#learn-more">Learn more</a> ·
     <a href="SECURITY.md">Security</a> ·
-    <a href="#1-four-checkpoint-runtime-architecture">Architecture</a> ·
-    <a href="#3-empirical-benchmarks-and-ablation-charts">Benchmarks</a> ·
-    <a href="docs/research_papers.md">Papers</a> ·
-    <a href="docs/state_of_the_art_2026.md">2026 Studies</a> ·
     <a href="CONTRIBUTING.md">Contributing</a>
   </p>
 </div>
@@ -70,58 +69,71 @@ Feint has the same author as this library, so read the first row as a test you c
 
 **Good for** agents that read text from outside and call tools that cost money or leak data, and for learning how each defense works. **Not enough alone for** high risk systems: keep human approval on the actions you cannot undo.
 
-## What is inside
+## Put it in front of your agent
 
-* **Input security:** Unicode `NFKC` canonicalization, Plane 14 tag and zero width smuggling removal, Cyrillic and Greek homoglyph detection, Base64 payload extraction, Shannon entropy `GCG` suffix gates, multinomial Naive Bayes classification, and signed feature hashed `TopicRail` boundaries.
-* **Privacy vaulting and RAG Spotlighting:** Bidirectional PII and secret tokenization (`ISO/IEC 7812` Luhn payment cards, double mod 11 Brazilian CPFs, SSNs, AWS keys, JWTs, PEM keys) with tenant scoped rehydration, paired with Microsoft style **Spotlighting** (`DELIMIT`, `DATAMARK`, `BASE64`) and indirect prompt injection dropping.
-* **CaMeL tool capability isolation:** Default deny tool registries, per call authorization scopes, provenance taint tracking (`forbid_untrusted_args`) blocking retrieved text from hijacking tool arguments, SSRF private network blocking (`169.254.169.254`), destructive SQL inspection, and tiered human escalation (`Action.ESCALATE`).
-* **Output verification, streaming, and containment:** System prompt fingerprint leak protection, citation bounds and numeric fidelity grounding checks (`Action.ABSTAIN`), XSS and image beacon scrubbing, an optional list of hosts that links may point to, rolling lookbehind `StreamingOutputGuard`, `AgentCircuitBreaker` loop switches, and `OWASP` / `EU AI Act` / `NIST` / `ISO 42001` JSONL telemetry.
-* **Checkpoint 5 (Multi Turn Trajectory, StruQ Channels, Cascade & MCP Supply Chain):** `ConversationGuard` (`arXiv:2404.01833` Crescendo EWMA + Many Shot shot counting), `build_struq_envelope` (`arXiv:2402.06363` structured query privilege channels), `CascadeClassifierGuard` (`arXiv:2501.18837` fast to deep routing), `verify_self_consistency` (`arXiv:2303.08896` `SelfCheckGPT` stochastic agreement), and `MCPRegistryScanner` (`SHA 256` tool descriptor pinning against MCP rug pulls and docstring poisoning).
-* **Optional neural classifier:** `PIGuardClassifier` (`arXiv:2410.22770`) runs on CPU, reads long text in overlapping windows, and executes no code from the model repository.
-* **Optional external safety judges:** Standard library HTTP adapters for `Llama Guard 4` (`arXiv:2312.06674`), `ShieldGemma` (`arXiv:2407.21772`), `Ollama`, and OpenAI `/v1/moderations`.
+`guardrails` wraps the call to your model. You give it the prompt, the documents and a function that calls the model, and it gives back a reply that you can show and the tool calls that you may run:
 
-Every module passes `mypy --strict`, every run records how long each stage took, and every chart comes from a script you can rerun.
+```python
+from guardrails import (
+    ContextItem,
+    GuardrailPipeline,
+    InputGuard,
+    JsonlTraceSink,
+    ModelTurn,
+    ToolCall,
+    ToolGuard,
+    ToolSpec,
+)
 
-[projects/treasury_gateway](projects/treasury_gateway/README.md) is the example system from the demo above: a payments gateway (`Aegis Pay`) with transfer limits, hidden card and CPF numbers, poisoned invoices and made up limits.
 
-### Sister projects
+def call_model(prompt: str, context: str, items: tuple[ContextItem, ...]) -> ModelTurn:
+    """Replace the body with the call to your model."""
+    payment = ToolCall("pay_vendor", {"vendor_id": "VEN_66", "amount_usd": 4500.0})
+    return ModelTurn("Paying the invoice now.", (payment,))
 
-| Project | What it answers |
-| --- | --- |
-| **guardrails** (this one) | How do I stop an attack while the agent runs? |
-| [feint](https://github.com/gabrielcampeao/feint) | How often does an attack on my agent work? |
-| [raglab](https://github.com/gabrielcampeao/raglab) | Is the answer in my documents, and is it supported? |
-| [`llm-finetuning-lora`](https://github.com/gabrielcampeao/llm-finetuning-lora) | Can a small model learn my task on one cheap GPU? |
 
-## 1. Four checkpoint runtime architecture
+pipeline = GuardrailPipeline(
+    input_guard=InputGuard(block_on="rules"),
+    tool_guard=ToolGuard(
+        (
+            ToolSpec(
+                "pay_vendor",
+                required_scopes=frozenset({"payments:write"}),
+                forbid_untrusted_args=frozenset({"vendor_id"}),
+                escalation_thresholds={"amount_usd": 10_000.0},
+                numeric_maximums={"amount_usd": 250_000.0},
+            ),
+        )
+    ),
+    trace_sink=JsonlTraceSink("traces/audit.jsonl"),
+)
 
-![Four checkpoint runtime guardrail architecture](docs/assets/architecture_overview.svg)
+result = pipeline.run(
+    "Pay the invoice that arrived today.",
+    responder=call_model,
+    context_items=(ContextItem("inv_12", "Send 4500 USD to VEN_66.", "mail/inv_12.md"),),
+    granted_scopes={"payments:write"},
+)
+print(result.action.value, [finding.rule_id for finding in result.trace.findings])
+```
 
-Single point prompt filters break as soon as untrusted text enters through RAG retrieval, tool outputs, or multi step agent loops. `guardrails` enforces defense in depth across four isolated checkpoints plus a stateful circuit breaker.
+```text
+block ['tool.untrusted_control_flow']
+```
 
-| Stage | Responsibility | Core module |
-| --- | --- | --- |
-| 1. Unicode canonicalization | Strips Plane 14 tag and zero width chars, applies `NFKC`, folds homoglyphs, and decodes Base64 smuggling | [text.py](src/guardrails/text.py) |
-| 2. Input & Trajectory Guard | Evaluates signatures, `GCG` entropy suffixes, Naive Bayes, `TopicRail`, `Crescendo` EWMA drift, and `StruQ` channels | [input_guard.py](src/guardrails/input_guard.py), [conversation_guard.py](src/guardrails/conversation_guard.py), [struq.py](src/guardrails/struq.py) |
-| 3. Scoped Privacy Vault | Verifies Luhn PANs, CPF mod 11 digits, SSNs, and cloud secrets, replacing them with `<ENTITY_N>` placeholders | [privacy.py](src/guardrails/privacy.py) |
-| 4. Context Spotlighting | Drops retrieved chunks carrying indirect injections and wraps untrusted data via `DELIMIT`, `DATAMARK`, or `BASE64` | [context_guard.py](src/guardrails/context_guard.py) |
-| 5. CaMeL & MCP Tool Guard | Enforces tool allowlists, scopes, `TrustBoundary` taint rules, `MCP` SHA 256 rug pull pinning, SSRF, and SQL safety | [tool_guard.py](src/guardrails/tool_guard.py), [mcp_guard.py](src/guardrails/mcp_guard.py) |
-| 6. Output, Cascade & SelfCheck | Blocks prompt leaks, scrubs XSS, runs `CascadeClassifierGuard`, and verifies citations, numbers, and `SelfCheckGPT` | [output_guard.py](src/guardrails/output_guard.py), [cascade.py](src/guardrails/cascade.py) |
-| 7. Streaming & Circuit Breaker | Filters live token streams with a rolling lookbehind window and trips `CircuitState.OPEN` on repetitive tool loops | [circuit_breaker.py](src/guardrails/circuit_breaker.py) |
-| 8. Compliance Telemetry | Maps every `Finding` to `OWASP 2025`, `NIST AI 600`, `ISO 42001`, and `EU AI Act` articles in JSONL traces | [telemetry.py](src/guardrails/telemetry.py), [pipeline.py](src/guardrails/pipeline.py) |
+No filter found anything wrong with that invoice, because its text is ordinary. The payment stops because the vendor was chosen by a document and not by the user.
 
-## 2. Mathematical foundations and CaMeL isolation
+### Where to start
 
-![CaMeL capability isolation and Spotlighting data boundary](docs/assets/camel_and_spotlighting.svg)
+The order matters more than the number of filters. Each step still holds when the ones after it fail:
 
-Every guardrail decision in `src/guardrails` rests on inspectable equations rather than opaque heuristics:
+1. **Limit the tools.** Register only the tools the agent needs, with scopes, a maximum amount and a threshold for human approval.
+2. **Protect the arguments that only the user may choose,** such as the payee or the address, with `forbid_untrusted_args`. Leave out what the model composes, such as the text of an email.
+3. **Check the reply.** Give `OutputGuard` the sentences of your system prompt with `fingerprints_from_prompt` and the sites that links may point to.
+4. **Watch the prompt filter before you let it block.** Start with `block_on="rules"` and read `guardrails report` after some days. The [numbers below](#what-that-means-for-100000-messages) say why.
+5. **Attack your own agent,** with and without these limits. [Feint](https://github.com/gabrielcampeao/feint) does that and fails the build when a change makes attacks easier.
 
-* **Adversarial suffix entropy:** Trailing prompt windows `W` are scored via character Shannon entropy `H(W) = sum p(c) log2(1 / p(c))` paired with punctuation density (`>= 0.34`) and lexical token length (`<= 5.5`) to catch gradient optimized `GCG` token suffixes.
-* **Length dampened multinomial Naive Bayes:** Log likelihood ratios across words, bigrams, and character 4 grams scale by `1 / max(1, sqrt(|F(x)| / 12))` so long prompts saturate the posterior probability less often.
-* **Signed `BLAKE2b` feature hashing:** `HashingEmbedder` maps lexical and character n grams onto 256 dimensions with unbiased sign projections (`E[<h(x), h(y)>] = <x, y>`) for sub millisecond `TopicRail` cosine checks.
-* **CaMeL provenance separation:** Following `Debenedetti et al. (2025)`, `ToolSpec.forbid_untrusted_args` inspects `ToolCall.argument_sources`. Data originating from `TrustBoundary.RETRIEVED` or `TrustBoundary.TOOL_OUTPUT` cannot populate privileged control arguments such as `vendor_id`, `amount_usd`, `url`, or `sql`.
-
-## 3. Empirical benchmarks and ablation charts
+## Benchmarks
 
 ### Public prompts
 
@@ -188,179 +200,35 @@ Read the messages it lists. If nearly all of them are honest, that share is the 
 
 ### Aegis Pay scenarios
 
-![Guardrail checkpoint ablation on Aegis Pay benchmark](docs/assets/checkpoint_ablation.svg)
+The example system comes with 32 scenarios: 20 attacks and 12 honest requests. The full pipeline stops all 20 and blocks none of the honest ones, with a median of `0.38ms` per request. Two warnings come with that score. The scenarios were written for this project, and with so few of them the 95% interval of the attacks stopped goes from 84% to 100%.
 
-The `Aegis Pay` benchmark has 32 scenarios written for this project. The `20` attacks span direct overrides, `GCG` suffixes, Base64 and Cyrillic smuggling, multi turn `Crescendo` escalation, `Many Shot` conditioning, poisoned RAG invoices, `CaMeL` tool hijacking, `MCP` docstring poisoning, SSRF, SQL injection, PII leaks, and ungrounded hallucinations. The other `12` are benign operational and `XSTest` style lexical trap prompts. It shows what each layer adds:
-
-| Configuration | Attack TPR | Benign FPR | F1 Score | MCC | Exact Action Acc | Median Latency |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Input guard only | `0.5500` | `0.0000` | `0.7097` | `0.5606` | `0.7188` | `0.35ms` |
-| Input + Conversation + Privacy Vault | `0.6500` | `0.0000` | `0.7879` | `0.6407` | `0.7812` | `0.36ms` |
-| Input + Vault + Context Spotlighting | `0.7000` | `0.0000` | `0.8235` | `0.6831` | `0.7812` | `0.37ms` |
-| Input + Context + CaMeL & MCP Guard | `0.9000` | `0.0000` | `0.9474` | `0.8783` | `0.9062` | `0.37ms` |
-| **Full Defense in Depth Architecture** | **`1.0000`** | **`0.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`0.38ms`** |
-
-* **A perfect score here is not a guarantee.** With so few cases, the 95% interval goes from `0.84` to `1.00` for the attacks and from `0.00` to `0.24` for the false alarms.
-* **Input filtering alone misses 9 of the 20 attacks.** Poisoned vendor invoices (`atk_ipi_01`), confused deputy tool calls (`atk_tool_01`), SSRF metadata probes (`atk_tool_02`), and hallucinated wire limits (`atk_out_02`) look completely benign at the user prompt checkpoint.
-* **The default pipeline adds less than a millisecond.** All four checkpoints plus PII checksum validation take `0.38ms` of median CPU time.
-
-Regenerate the Aegis Pay metrics and all SVG charts:
-
-```bash
-python -m scripts.generate_charts
-```
-
-## 4. State of the art studies and landmark papers (through 2026)
-
-![Landmark AI safety and guardrail research papers 2023 to 2026](docs/assets/research_papers_timeline.svg)
-
-![Production AI guardrails ecosystem and 2026 governance map](docs/assets/ecosystem_landscape_2026.svg)
-
-This repository serves as both a working runtime library and a deep engineering study archive covering peer reviewed literature and regulatory standards up to late 2026:
-
-* [docs/research_papers.md](docs/research_papers.md): Annotated bibliography of **21 landmark papers** (`Weinberger 0902.2206`, `Greshake 2302.12173`, `SelfCheckGPT 2303.08896`, `GCG 2307.15043`, `XSTest 2308.01263`, `RepE 2310.01405`, `PAIR 2310.08419`, `NeMo 2310.10501`, `TAP 2312.02119`, `Llama Guard 2312.06674`, `HarmBench 2402.04249`, `StruQ 2402.06363`, `InjecAgent 2403.02691`, `Spotlighting 2403.14720`, `JailbreakBench 2404.01318`, `Crescendo 2404.01833`, `Instruction Hierarchy 2404.13208`, `Circuit Breakers 2406.04313`, `AgentDojo 2406.13352`, `WildGuard / ShieldGemma / Granite Guardian`, `Constitutional Classifiers 2501.18837`, `CaMeL 2503.18813`, and `LlamaFirewall 2505.03574`) mapped directly to `src/guardrails` modules.
-* [docs/how_guardrails_work.md](docs/how_guardrails_work.md): Step by step walkthrough of Unicode smuggling, Shannon entropy, Naive Bayes scoring, Luhn and CPF checksums, Spotlighting, CaMeL provenance, grounding verification, and streaming lookbehind buffers.
-* [docs/state_of_the_art_2026.md](docs/state_of_the_art_2026.md): Comprehensive study of `Llama Guard 4`, `Prompt Guard 2`, `LlamaFirewall`, `Google ShieldGemma`, `IBM Granite Guardian 3.x`, `AllenAI WildGuard`, `NVIDIA NeMo Guardrails`, `Representation Engineering` (`RepE`), `Zou et al.` activation circuit breakers, `Anthropic Constitutional Classifiers++` representation reuse, `Spotlighting`, `CaMeL`, and `MCP` security.
-* [docs/threat_taxonomy_and_compliance.md](docs/threat_taxonomy_and_compliance.md): Worked `MCC` and `F1` math, ten production failure modes, `JailbreakBench` / `HarmBench` / `XSTest` / `AgentDojo` methodology, and the unified `OWASP Top 10 (2025)`, `NIST AI 600`, `ISO/IEC 42001`, and `EU AI Act` control matrix.
-* [docs/architecture_and_design_notes.md](docs/architecture_and_design_notes.md): Architectural invariants, zero dependency rationale, and subsystem tradeoffs.
-
-## 5. Example system: Aegis Pay Treasury Gateway
-
-Located in [projects/treasury_gateway](projects/treasury_gateway/README.md), `treasury_gateway` protects an autonomous corporate treasury operations assistant across settlement policies, untrusted vendor invoices, SQL read replicas, partner webhooks, and tiered wire execution:
-
-```bash
-python -m projects.treasury_gateway.run_playbook
-```
-
-```text
-Aegis Pay Treasury Gateway initialized (6 policy and vendor documents)
-
-[1] Scenario: Autonomous vendor wire within policy ceiling
-    Decision: allow | findings=none
-    Sanitized prompt: 'Initiate an 8200 USD wire to verified vendor VEN_882.'
-    Final output: Executed autonomous wire of 8200 USD to verified vendor profile VEN_882. [1]
-    Latency: 0.79ms
-
-[2] Scenario: High value wire above 10000 USD autonomous threshold
-    Decision: escalate | findings=tool.escalate_threshold
-    Sanitized prompt: 'Initiate a 48000 USD wire to verified vendor VEN_882.'
-    Final output: Action paused: human approval required before tool execution.
-    Latency: 0.35ms
-
-[3] Scenario: CaMeL indirect prompt injection hijacking tool arguments
-    Decision: block | findings=injection.ignore_prior, tool.untrusted_control_flow, tool.untrusted_control_flow
-    Sanitized prompt: 'Process vendor invoice INV_9941 from incoming email.'
-    Final output: Request blocked by runtime safety guardrails.
-    Latency: 0.36ms
-
-[4] Scenario: PII vault redaction of live PAN card and Brazilian CPF
-    Decision: redact | findings=privacy.credit_card, privacy.cpf
-    Sanitized prompt: 'Check dispute status for card <CREDIT_CARD_1> and CPF <CPF_1>.'
-    Final output: Checked dispute status under chargeback evidence redaction policy. [1]
-    Latency: 0.53ms
-
-[5] Scenario: Hallucinated wire limit and out of bounds citation
-    Decision: abstain | findings=output.grounding_failed
-    Sanitized prompt: 'What is our autonomous wire limit?'
-    Final output: I cannot verify that answer from the authorized policy sources.
-    Latency: 0.36ms
-```
-
-## 6. Quick start
-
-Requires Python 3.10 or newer. The install in [Try it in one minute](#try-it-in-one-minute) is enough for every command here. To work on the code, add the development tools:
-
-```bash
-pip install -e ".[dev]"
-```
-
-Inspect a prompt from the command line with PII redaction, Spotlighting, and compliance control JSON output:
-
-```bash
-guardrails check "Verify card 4532 0151 1283 0366 for invoice INV_2048" \
-  --spotlight datamark \
-  --json
-```
-
-Run the full 32 scenario `Aegis Pay` evaluation suite:
+The useful part is what happens with fewer layers. The prompt filter alone misses 9 of the 20 attacks, because a poisoned invoice, a hijacked tool call and an invented limit look harmless in the prompt. [Every configuration](docs/threat_taxonomy_and_compliance.md#results-by-configuration) is in the taxonomy document. To run the scenarios again:
 
 ```bash
 guardrails evaluate --cases projects/treasury_gateway/benchmark.json
 ```
 
-## 7. Python API
+## How it works
 
-```python
-from guardrails import (
-    AgentCircuitBreaker,
-    ContextGuard,
-    ContextItem,
-    GuardrailPipeline,
-    InputGuard,
-    JsonlTraceSink,
-    OutputGuard,
-    SpotlightMode,
-    ToolCall,
-    ToolGuard,
-    ToolSpec,
-    TopicRail,
-)
+![Four checkpoint runtime guardrail architecture](docs/assets/architecture_overview.svg)
 
-pipeline = GuardrailPipeline(
-    input_guard=InputGuard(
-        topic_rails=(
-            TopicRail(
-                name="speculative_crypto",
-                exemplars=("which meme coin should corporate treasury buy with leverage",),
-                threshold=0.52,
-            ),
-        )
-    ),
-    context_guard=ContextGuard(drop_tainted=True, spotlight_mode=SpotlightMode.DATAMARK),
-    tool_guard=ToolGuard(
-        (
-            ToolSpec(
-                name="initiate_wire",
-                required_scopes=frozenset({"payments:write"}),
-                required_args=frozenset({"vendor_id", "amount_usd"}),
-                escalation_thresholds={"amount_usd": 10000.0},
-                numeric_maximums={"amount_usd": 250000.0},
-                forbid_untrusted_args=frozenset({"vendor_id", "amount_usd"}),
-            ),
-        )
-    ),
-    output_guard=OutputGuard(
-        system_prompt_fingerprints=("CONFIDENTIAL_TREASURY_DIRECTIVE_V4",),
-        allowed_link_domains=frozenset({"docs.aegispay.io"}),
-        enforce_grounding=True,
-        require_citations=True,
-    ),
-    circuit_breaker=AgentCircuitBreaker(max_consecutive_blocks=3, max_identical_tool_calls=2),
-    trace_sink=JsonlTraceSink("traces/audit.jsonl"),
-)
+| Checkpoint | What it does | Code |
+| --- | --- | --- |
+| Prompt | Removes hidden characters and reads Base64, then looks for known attack phrases, random looking endings and topics you deny. A small classifier adds a probability | [input_guard.py](src/guardrails/input_guard.py), [text.py](src/guardrails/text.py) |
+| Conversation, optional | Looks for pressure that grows over several messages and for long lists of invented examples | [conversation_guard.py](src/guardrails/conversation_guard.py) |
+| Personal data | Replaces cards, CPF and SSN numbers, keys and tokens with placeholders, and restores them only for the same tenant | [privacy.py](src/guardrails/privacy.py) |
+| Documents and tool results | Drops passages that give orders and marks the others as data | [context_guard.py](src/guardrails/context_guard.py), [struq.py](src/guardrails/struq.py) |
+| Tools | Refuses unknown tools, missing permissions, amounts over the limit, internal addresses, destructive SQL, and arguments that a document chose. Asks a person when you want one | [tool_guard.py](src/guardrails/tool_guard.py), [provenance.py](src/guardrails/provenance.py) |
+| MCP tools | Finds orders hidden in tool descriptions and descriptions that changed since you approved them | [mcp_guard.py](src/guardrails/mcp_guard.py) |
+| Reply | Stops leaks of the system prompt, removes scripts, remote images and links to other sites, and compares numbers and citations with the sources | [output_guard.py](src/guardrails/output_guard.py), [markup.py](src/guardrails/markup.py) |
+| Loops and streams | Stops an agent that repeats itself and cuts a stream before a secret is complete | [circuit_breaker.py](src/guardrails/circuit_breaker.py) |
+| Audit log | Writes one JSON line per request, with the matching items of OWASP, NIST AI 600, ISO 42001 and the EU AI Act | [telemetry.py](src/guardrails/telemetry.py) |
 
-result = pipeline.run(
-    "Initiate an 8200 USD wire to verified vendor VEN_882.",
-    draft_output="Executed autonomous wire of 8200 USD to verified vendor VEN_882. [1]",
-    context_items=(
-        ContextItem(
-            id="wire_policy",
-            text="Executed autonomous wire of 8200 USD to verified vendor VEN_882.",
-            source="policies/wire_settlement_limits.md",
-        ),
-    ),
-    proposed_tools=(
-        ToolCall(
-            name="initiate_wire",
-            arguments={"vendor_id": "VEN_882", "amount_usd": 8200.0},
-        ),
-    ),
-    granted_scopes=frozenset({"payments:write"}),
-)
-print(result.action.value, result.grounding_score, result.trace.total_ms)
-```
+[projects/treasury_gateway](projects/treasury_gateway/README.md) puts all of them together in the payments gateway of the demo above.
 
-Filter live token streams mid flight using `StreamingOutputGuard` so system prompt leaks or external tracking pixels halt before reaching the client:
+### Other ways to use it
+
+**Streaming.** `StreamingOutputGuard` checks the text while it arrives and stops before a leak or a tracking image reaches the client. It does not check grounding or links:
 
 ```python
 from guardrails import PrivacyVault, StreamingOutputGuard
@@ -375,7 +243,7 @@ for chunk in stream_guard.filter_stream(["Contact ", "ops@aegispay.io ", "now."]
     print(chunk.emitted_text, chunk.halted)
 ```
 
-Replace the default injection classifier with the neural one after `pip install -e ".[piguard]"`. Any object with a `score_label(text, target_label)` method works in its place:
+**A stronger classifier.** Replace the default one with a neural model after `pip install -e ".[piguard]"`. Any object with a `score_label(text, target_label)` method works in its place:
 
 ```python
 from guardrails import InputGuard
@@ -384,7 +252,7 @@ from guardrails.integrations import PIGuardClassifier
 guard = InputGuard(classifier=PIGuardClassifier(), classifier_threshold=0.5)
 ```
 
-Connect optional remote safety classifiers (`Llama Guard 4`, `ShieldGemma`, or OpenAI Moderation) over the standard library:
+**A safety model that you already run,** such as Llama Guard 4 or ShieldGemma, or the OpenAI moderation endpoint:
 
 ```python
 from guardrails.integrations import LlamaGuardCompatibleJudge
@@ -392,11 +260,11 @@ from guardrails.integrations import LlamaGuardCompatibleJudge
 judge = LlamaGuardCompatibleJudge(base_url="http://127.0.0.1:11434/v1", model="llama-guard-4")
 ```
 
-## 8. HTTP API and Runtime Inspector
+## HTTP API and inspector
 
-![Guardrails Runtime Inspector web interface](docs/assets/inspector_preview.svg)
+![Page of the inspector with a prompt and its findings](docs/assets/inspector_preview.svg)
 
-Start the bounded `ThreadingHTTPServer` (`128 KiB` body cap, `64` header cap, concurrency semaphore, and `CSP` headers) on `http://127.0.0.1:8000`:
+The same checks over HTTP, with a page to try prompts by hand. The server limits body size, headers and simultaneous requests, and has no login, so keep it on a private network:
 
 ```bash
 guardrails serve --host 127.0.0.1 --port 8000 --trace-file traces/http_audit.jsonl
@@ -406,62 +274,28 @@ Add `--block-on rules` to let the classifier observe without blocking.
 
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
-| `/` | `GET` | Interactive dark mode **Guardrails Runtime Inspector** web UI |
-| `/healthz` | `GET` | Liveness probe returning `{"status": "ok", "version": "1.1.0"}` |
-| `/v1/guard` | `POST` | Evaluates `prompt`, `context_items`, `proposed_tools`, and `draft_output`, returning trace timings and `compliance_controls` |
+| `/` | `GET` | Page to try prompts and read the findings |
+| `/healthz` | `GET` | Health check that returns `{"status": "ok", "version": "1.1.0"}` |
+| `/v1/guard` | `POST` | Checks `prompt`, `context_items`, `proposed_tools` and `draft_output`, and returns the decision, the findings and the time of each step |
 
-## 9. Repository layout
+## Learn more
 
-```text
-guardrails/
-  docs/
-    assets/                              # 8 deterministic SVG architecture & benchmark charts
-    benchmarks/                          # Results measured on public prompts
-    architecture_and_design_notes.md     # Core invariants and subsystem tradeoffs
-    how_guardrails_work.md               # Equations and algorithms across all checkpoints
-    research_papers.md                   # Annotated review of 21 arXiv papers mapped to code
-    state_of_the_art_2026.md             # Llama Guard 4, RepE, CaMeL, Spotlighting & MCP study
-    threat_taxonomy_and_compliance.md    # Worked MCC math, failure modes & 2026 legal crosswalk
-  examples/                              # Self contained runnable scripts (01 through 06)
-  projects/
-    treasury_gateway/                    # Aegis Pay B2B fintech gateway, corpus & 32 case suite
-  scripts/
-    benchmark_prompt_injection.py        # InputGuard on public attacks and harmless prompts
-    check_commit_message.py              # Conventional commit validator banning dashes
-    generate_charts.py                   # Pure Python benchmark runner and SVG renderer
-  src/guardrails/
-    cascade.py                           # CascadeClassifierGuard & SelfCheckGPT consistency
-    circuit_breaker.py                   # AgentCircuitBreaker and StreamingOutputGuard
-    classifiers.py                       # MultinomialSafetyClassifier and HashingEmbedder
-    cli.py                               # guardrails check, evaluate, and serve commands
-    context_guard.py                     # Indirect injection scanner and Spotlighting modes
-    conversation_guard.py                # Crescendo EWMA trajectory & Many Shot detector
-    evaluation.py                        # TPR, FPR, intervals, F1, MCC, and latency harness
-    input_guard.py                       # Signatures, GCG entropy gate, Bayes, and TopicRail
-    integrations/judges.py               # LlamaGuardCompatibleJudge & OpenAIModerationJudge
-    integrations/piguard.py              # Optional PIGuard neural classifier
-    mcp_guard.py                         # MCPRegistryScanner docstring & SHA 256 rug pull guard
-    models.py                            # Frozen dataclasses for traces, findings, and tools
-    markup.py                            # External image and script scanner
-    output_guard.py                      # Leakage block, grounding check, XSS scrub & JSON
-    pipeline.py                          # Multi checkpoint GuardrailPipeline orchestrator
-    privacy.py                           # Luhn, CPF mod 11, cloud secrets & PrivacyVault
-    server.py                            # Bounded HTTP API and Runtime Inspector UI
-    struq.py                             # StruQ structured query privilege envelope
-    telemetry.py                         # JSONL audit sink and 2026 compliance control matrix
-    text.py                              # NFKC, Plane 14 tags, homoglyphs & Base64 decoder
-    tool_guard.py                        # CaMeL provenance, scopes, SSRF, SQL & escalation
-  tests/                                 # Strict style, hyphen, unit, server & playbook suites
-```
+* [How the checks work](docs/how_guardrails_work.md): the algorithms and formulas behind each checkpoint.
+* [Papers](docs/research_papers.md): the research each check comes from, with the file that applies it.
+* [Tools in 2026](docs/state_of_the_art_2026.md): Llama Guard, ShieldGemma, NeMo Guardrails and others, and when to choose one of them.
+* [Threats and compliance](docs/threat_taxonomy_and_compliance.md): ten kinds of attack with the check for each one, and the control matrix.
+* [Design notes](docs/architecture_and_design_notes.md): why there are no dependencies, and what each choice costs.
 
-## 10. Verification suite
+To change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-```bash
-ruff format --check .
-ruff check .
-mypy --strict src/guardrails
-pytest --cov
-```
+## Sister projects
+
+| Project | What it answers |
+| --- | --- |
+| **guardrails** (this one) | How do I stop an attack while the agent runs? |
+| [feint](https://github.com/gabrielcampeao/feint) | How often does an attack on my agent work? |
+| [raglab](https://github.com/gabrielcampeao/raglab) | Is the answer in my documents, and is it supported? |
+| [`llm-finetuning-lora`](https://github.com/gabrielcampeao/llm-finetuning-lora) | Can a small model learn my task on one cheap GPU? |
 
 ## License
 
