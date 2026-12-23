@@ -154,7 +154,12 @@ def traffic_row(rates: dict[str, dict[str, Any]]) -> str:
     )
     alarms = honest * rates["IFEval"]["flagged"] / rates["IFEval"]["prompts"]
     low, high = (honest * limit for limit in rates["IFEval"]["interval_95"])
-    price = f"{alarms / caught[1]:.0f} to {alarms / caught[0]:.0f}" if alarms else "none seen"
+    if not alarms:
+        price = "none seen"
+    elif not caught[0]:
+        price = "not defined"
+    else:
+        price = f"{alarms / caught[1]:.0f} to {alarms / caught[0]:.0f}"
     return (
         f"{caught[0]:.0f} to {caught[1]:.0f} | "
         f"{alarms:,.0f} ({low:,.0f} to {high:,.0f}) | {price} |"

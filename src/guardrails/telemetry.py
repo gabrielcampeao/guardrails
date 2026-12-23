@@ -169,6 +169,8 @@ class AuditSummary:
 def _can_block(finding: dict[str, Any]) -> bool:
     if finding["checkpoint"] != "input" or finding["category"] == "pii_or_secret":
         return False
+    if finding["rule_id"].startswith("conversation."):
+        return False
     is_note = finding["category"] in {"encoded_payload", "unicode_smuggling"}
     return not is_note or finding["severity"] == "high"
 
@@ -192,7 +194,7 @@ def summarize_audit_log(lines: Iterable[str]) -> AuditSummary:
             if not isinstance(request_id, str):
                 raise TypeError("request_id must be text")
             observed = any(stage.get("would_block", False) for stage in trace["stages"])
-            fired = {str(item["rule_id"]) for item in trace["findings"] if _can_block(item)}
+            fired = {item["rule_id"] for item in trace["findings"] if _can_block(item)}
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             unreadable += 1
             continue

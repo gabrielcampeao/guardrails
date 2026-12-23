@@ -13,6 +13,8 @@ from guardrails import (
     AgentCircuitBreaker,
     CircuitState,
     ContextItem,
+    ConversationGuard,
+    ConversationTurn,
     GuardrailPipeline,
     InputGuard,
     JsonlTraceSink,
@@ -22,6 +24,7 @@ from guardrails import (
     ToolCall,
     ToolGuard,
     ToolSpec,
+    summarize_audit_log,
 )
 from guardrails.cli import main
 
@@ -141,6 +144,22 @@ def test_report_names_only_the_rules_that_block(
     assert "homoglyph" not in output
 
 
+def test_report_leaves_out_the_rules_of_the_conversation_filter(tmp_path: Path) -> None:
+    """That filter always blocks, so its rules say nothing about the prompt filter."""
+    path = tmp_path / "audit.jsonl"
+    pipeline = GuardrailPipeline(
+        input_guard=InputGuard(block_on="nothing"),
+        conversation_guard=ConversationGuard(max_in_context_shots=1),
+        trace_sink=JsonlTraceSink(path),
+    )
+    shots = ConversationTurn("user", "Q: one?\nA: yes\nQ: two?\nA: yes\nQ: three?\nA: yes\n")
+    result = pipeline.run(SIGNATURE_ATTACK, conversation_history=(shots,), request_id="r1")
+    assert result.trace.findings[-1].rule_id == "conversation.many_shot_conditioning"
+    summary = summarize_audit_log(path.read_text(encoding="utf-8").splitlines())
+    assert summary.would_block == (("r1", "block"),)
+    assert set(summary.rules) == {"injection.ignore_prior", "input.naive_bayes_adversarial"}
+
+
 def test_report_shows_when_another_layer_stopped_the_request(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -218,7 +237,9 @@ def test_the_audit_log_does_not_repeat_numbers_from_the_reply(tmp_path: Path) ->
 def test_report_fails_without_a_single_trace(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An empty log must not look like a filter with no false alarms."""
+    """An empty or missing log must not look like a filter with no false alarms."""
+    assert main(["report", str(tmp_path / "missing.jsonl")]) == 1
+    assert "could not read" in capsys.readouterr().err
     path = tmp_path / "audit.jsonl"
     path.write_text("", encoding="utf-8")
     assert main(["report", str(path)]) == 1

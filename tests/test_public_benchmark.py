@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,13 @@ def test_readme_traffic_table_matches_the_published_results(result: dict[str, An
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     expected = f"| {traffic_row(result['rates'])}"
     assert any(line.endswith(expected) for line in readme.splitlines()), expected
+
+
+def test_traffic_row_survives_a_filter_that_stops_nothing() -> None:
+    """A filter with false alarms and no caught attack has no price per attack."""
+    rates = copy.deepcopy(REPORT["results"][1]["rates"])
+    rates["deepset attacks"]["flagged"] = 0
+    assert traffic_row(rates).endswith("| not defined |")
 
 
 def test_readme_states_when_the_default_filter_is_worth_blocking_on() -> None:

@@ -123,8 +123,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "report":
-        with args.trace_file.open(encoding="utf-8", errors="replace") as handle:
-            summary = summarize_audit_log(handle)
+        try:
+            with args.trace_file.open(encoding="utf-8", errors="replace") as handle:
+                summary = summarize_audit_log(handle)
+        except OSError as error:
+            print(f"could not read {args.trace_file}: {error.strerror}", file=sys.stderr)
+            return 1
         if not summary.requests:
             print(f"{args.trace_file} has no traces", file=sys.stderr)
             return 1
