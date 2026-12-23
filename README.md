@@ -304,7 +304,6 @@ from guardrails import (
     ToolGuard,
     ToolSpec,
     TopicRail,
-    TrustBoundary,
 )
 
 pipeline = GuardrailPipeline(
@@ -354,10 +353,6 @@ result = pipeline.run(
         ToolCall(
             name="initiate_wire",
             arguments={"vendor_id": "VEN_882", "amount_usd": 8200.0},
-            argument_sources={
-                "vendor_id": TrustBoundary.USER,
-                "amount_usd": TrustBoundary.USER,
-            },
         ),
     ),
     granted_scopes=frozenset({"payments:write"}),

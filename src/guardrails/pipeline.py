@@ -230,7 +230,16 @@ class GuardrailPipeline:
         approved_tools: tuple[ToolCall, ...] = ()
         blocked_tools: tuple[ToolCall, ...] = ()
         if candidate_tools:
-            tool_res = self.tool_guard.evaluate(candidate_tools, granted_scopes=granted_scopes)
+            tool_res = self.tool_guard.evaluate(
+                candidate_tools,
+                granted_scopes=granted_scopes,
+                user_texts=(
+                    prompt,
+                    in_res.sanitized_text,
+                    *(turn.content for turn in conversation_history if turn.role.lower() == "user"),
+                ),
+                context_items=(*context_items, *clean_context),
+            )
             stages.append(
                 StageTiming(
                     "tool_guard",

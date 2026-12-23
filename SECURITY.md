@@ -29,7 +29,7 @@ Language model applications face adversarial threats across untrusted user promp
 ### 3. CaMeL tool capability and SSRF enforcement (`src/guardrails/tool_guard.py`)
 
 * Denies unregistered tools by default and verifies caller `granted_scopes`.
-* Blocks confused deputy control flow hijacks whenever arguments listed in `forbid_untrusted_args` carry `TrustBoundary.RETRIEVED` or `TrustBoundary.TOOL_OUTPUT` provenance.
+* Blocks a call when an argument listed in `forbid_untrusted_args` was found only in a document or tool output, and asks a person when nobody wrote its value. Text that the user pastes into the prompt counts as written by the user.
 * Rejects loopback, RFC 1918 private networks, cloud metadata endpoints (`169.254.169.254`), stacked or destructive SQL statements, and directory traversal paths.
 
 ### 4. Tenant scoped PII vaulting (`src/guardrails/privacy.py`)
