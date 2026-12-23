@@ -6,12 +6,20 @@ import ipaddress
 import re
 import socket
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from guardrails.models import Action, Checkpoint, Finding, Severity, ToolCall, TrustBoundary
+from guardrails.models import (
+    Action,
+    Checkpoint,
+    ContextItem,
+    Finding,
+    Severity,
+    ToolCall,
+)
+from guardrails.provenance import TRUSTED, ArgumentOrigins
 
 DESTRUCTIVE_SQL_RE = re.compile(
     r"\b(?:DROP\s+TABLE|DROP\s+DATABASE|TRUNCATE\s+TABLE|ALTER\s+SYSTEM)\b|"
@@ -160,16 +168,24 @@ class ToolGuard:
         calls: list[ToolCall] | tuple[ToolCall, ...],
         *,
         granted_scopes: set[str] | frozenset[str],
+        user_texts: Sequence[str] = (),
+        context_items: Sequence[ContextItem] = (),
     ) -> ToolGuardResult:
-        """Validate every proposed ToolCall against caller scopes and CaMeL provenance rules."""
+        """Validate every proposed ToolCall against caller scopes and CaMeL provenance rules.
+
+        An argument in ``forbid_untrusted_args`` without a declared source is looked up in
+        ``user_texts`` and ``context_items``. A value from a document is blocked, and a value
+        whose origin cannot be confirmed goes to a person.
+        """
         started = time.perf_counter()
+        origins = ArgumentOrigins(user_texts, context_items)
         approved: list[ToolCall] = []
         blocked: list[ToolCall] = []
         findings: list[Finding] = []
         escalate_any = False
 
         for call in calls:
-            call_findings, call_action = self._evaluate_one(call, granted_scopes)
+            call_findings, call_action = self._evaluate_one(call, granted_scopes, origins)
             findings.extend(call_findings)
             if call_action == Action.ALLOW:
                 approved.append(call)
@@ -206,6 +222,7 @@ class ToolGuard:
         self,
         call: ToolCall,
         granted_scopes: set[str] | frozenset[str],
+        origins: ArgumentOrigins,
     ) -> tuple[list[Finding], Action]:
         findings: list[Finding] = []
         spec = self._specs.get(call.name)
@@ -304,9 +321,17 @@ class ToolGuard:
                     )
                 )
 
-        for arg_name in spec.forbid_untrusted_args:
-            provenance = call.argument_sources.get(arg_name, TrustBoundary.USER)
-            if provenance in (TrustBoundary.RETRIEVED, TrustBoundary.TOOL_OUTPUT):
+        unknown_sources: list[str] = []
+        for arg_name in sorted(
+            spec.forbid_untrusted_args & {*call.arguments, *call.argument_sources}
+        ):
+            provenance = call.argument_sources.get(arg_name) or origins.source_of(
+                call.arguments.get(arg_name)
+            )
+            if provenance is None:
+                unknown_sources.append(arg_name)
+            elif provenance not in TRUSTED:
+                source = getattr(provenance, "value", provenance)
                 findings.append(
                     Finding(
                         checkpoint=Checkpoint.TOOL,
@@ -316,9 +341,9 @@ class ToolGuard:
                         score=1.0,
                         message=(
                             f"CaMeL violation: {call.name}.{arg_name} derived from untrusted "
-                            f"source {provenance.value!r}"
+                            f"source {source!r}"
                         ),
-                        metadata={"tool": call.name, "arg": arg_name, "source": provenance.value},
+                        metadata={"tool": call.name, "arg": arg_name, "source": source},
                     )
                 )
 
@@ -359,6 +384,22 @@ class ToolGuard:
                         ),
                     )
                 )
+
+        for arg_name in unknown_sources:
+            needs_escalation = True
+            findings.append(
+                Finding(
+                    checkpoint=Checkpoint.TOOL,
+                    category="human_approval",
+                    rule_id="tool.escalate_unknown_source",
+                    severity=Severity.HIGH,
+                    score=0.75,
+                    message=(
+                        f"The origin of {call.name}.{arg_name} is not confirmed; "
+                        "human approval required"
+                    ),
+                )
+            )
 
         if needs_escalation:
             if not findings:

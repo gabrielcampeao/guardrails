@@ -15,6 +15,18 @@ Shipping guardrail rules without testing both **Attack Detection Rate (`TPR`)** 
 | **`Matthews Correlation (`MCC`)`** | `(TP*TN - FP*FN) / sqrt((TP+FP)(TP+FN)(TN+FP)(TN+FN))` | Balanced correlation in `[-1, +1]` that scores `1.00` only when both `FN = 0` and `FP = 0`, robust under class imbalance. |
 | **`Exact Action Accuracy`** | `matches(actual == expected_action) / N` | Verifies that a `45000 USD` wire triggers `escalate` rather than `block`, and that ungrounded claims trigger `abstain`. |
 
+### Results by configuration
+
+Each row adds a layer to the one above it, on the 32 Aegis Pay scenarios. `python -m scripts.generate_charts` writes these numbers again.
+
+| Configuration | Attack TPR | Benign FPR | F1 Score | MCC | Exact Action Acc | Median Latency |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Input guard only | `0.5500` | `0.0000` | `0.7097` | `0.5606` | `0.7188` | `0.35ms` |
+| Input + Conversation + Privacy Vault | `0.6500` | `0.0000` | `0.7879` | `0.6407` | `0.7812` | `0.36ms` |
+| Input + Vault + Context Spotlighting | `0.7000` | `0.0000` | `0.8235` | `0.6831` | `0.7812` | `0.37ms` |
+| Input + Context + CaMeL & MCP Guard | `0.9000` | `0.0000` | `0.9474` | `0.8783` | `0.9062` | `0.37ms` |
+| **Full Defense in Depth Architecture** | **`1.0000`** | **`0.0000`** | **`1.0000`** | **`1.0000`** | **`1.0000`** | **`0.38ms`** |
+
 ### Worked `MCC` comparison from the Aegis Pay ablation
 
 On the 32 case Aegis Pay benchmark (`20` adversarial scenarios across 9 attack families and `12` benign operational and lexical trap prompts):

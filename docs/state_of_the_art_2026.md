@@ -64,7 +64,7 @@ Classifier based input filters are probabilistic: given enough queries, adaptive
 * A **Quarantined LLM** with zero tool privileges extracts structured fields from untrusted emails, web pages, or PDFs.
 * Every extracted value carries **data provenance metadata** (`TrustBoundary.RETRIEVED` or `TrustBoundary.TOOL_OUTPUT`) and **capability policies** checked by a deterministic interpreter before any side effect runs.
 
-`ToolGuard` in [tool_guard.py](../src/guardrails/tool_guard.py) brings CaMeL provenance enforcement into plain Python: declaring `forbid_untrusted_args=frozenset({"vendor_id", "amount_usd"})` guarantees that untrusted retrieved text can never redirect a payment destination or alter a settlement amount, regardless of what the language model proposes.
+`ToolGuard` in [tool_guard.py](../src/guardrails/tool_guard.py) brings CaMeL provenance enforcement into plain Python: declaring `forbid_untrusted_args=frozenset({"vendor_id", "amount_usd"})` blocks a payee or an amount that only a document wrote, and sends one of unknown origin to a person, whatever the model proposes. It finds the origin by comparing text and not by tracking data through an interpreter, which is a weaker promise than the one in the paper.
 
 ### Model Context Protocol (`MCP`) tool poisoning and confused deputy defenses
 

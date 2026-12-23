@@ -21,9 +21,10 @@ from guardrails.models import (
     PipelineTrace,
     StageTiming,
     ToolCall,
+    TrustBoundary,
 )
 from guardrails.output_guard import OutputGuard
-from guardrails.privacy import PrivacyVault
+from guardrails.privacy import PLACEHOLDER_RE, PrivacyVault
 from guardrails.telemetry import TraceSink
 from guardrails.tool_guard import ToolGuard
 
@@ -230,7 +231,28 @@ class GuardrailPipeline:
         approved_tools: tuple[ToolCall, ...] = ()
         blocked_tools: tuple[ToolCall, ...] = ()
         if candidate_tools:
-            tool_res = self.tool_guard.evaluate(candidate_tools, granted_scopes=granted_scopes)
+            tool_res = self.tool_guard.evaluate(
+                candidate_tools,
+                granted_scopes=granted_scopes,
+                user_texts=(
+                    prompt,
+                    in_res.sanitized_text,
+                    *(
+                        PLACEHOLDER_RE.sub(" ", turn.content)
+                        for turn in conversation_history
+                        if turn.role.lower() == "user"
+                    ),
+                ),
+                context_items=(
+                    *context_items,
+                    *clean_context,
+                    *(
+                        ContextItem("history", turn.content, turn.role, TrustBoundary.TOOL_OUTPUT)
+                        for turn in conversation_history
+                        if turn.role.lower() in ("tool", "function")
+                    ),
+                ),
+            )
             stages.append(
                 StageTiming(
                     "tool_guard",
