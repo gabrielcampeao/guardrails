@@ -21,6 +21,7 @@ from guardrails.models import (
     PipelineTrace,
     StageTiming,
     ToolCall,
+    TrustBoundary,
 )
 from guardrails.output_guard import OutputGuard
 from guardrails.privacy import PLACEHOLDER_RE, PrivacyVault
@@ -242,7 +243,15 @@ class GuardrailPipeline:
                         if turn.role.lower() == "user"
                     ),
                 ),
-                context_items=(*context_items, *clean_context),
+                context_items=(
+                    *context_items,
+                    *clean_context,
+                    *(
+                        ContextItem("history", turn.content, turn.role, TrustBoundary.TOOL_OUTPUT)
+                        for turn in conversation_history
+                        if turn.role.lower() in ("tool", "function")
+                    ),
+                ),
             )
             stages.append(
                 StageTiming(

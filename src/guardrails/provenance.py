@@ -17,6 +17,11 @@ TRUSTED = (TrustBoundary.USER, TrustBoundary.SYSTEM)
 NUMBER_RE = re.compile(r"(?<![\w.,-])\d(?:[\d.,]*\d)?(?!\w)")
 GROUPED_RE = re.compile(r"[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?")
 PLAIN_RE = re.compile(r"\d+(?:[.,]\d+)?")
+AMBIGUOUS_RE = re.compile(r"[1-9]\d{0,2}[.,]\d{3}")
+MONEY_BEFORE_RE = re.compile(r"(?:[$€£¥]|\b(?:usd|eur|gbp|brl))\s?$", re.IGNORECASE)
+MONEY_AFTER_RE = re.compile(
+    r"\s?(?:[$€£¥]|(?:usd|eur|gbp|brl|dollars|euros|pounds|reais)\b)", re.IGNORECASE
+)
 NAME_CHARS = r"\w@/+%\u2010-\u2013-"
 WHOLE_NAME = (rf"(?<![.{NAME_CHARS}])", rf"(?![{NAME_CHARS}]|\.\w)")
 WHOLE_WORD = (r"(?<!\w)", r"(?!\w)")
@@ -53,19 +58,23 @@ class ArgumentOrigins:
         found = []
         for trust, raw in self._texts:
             text = _exact(raw) if trust in TRUSTED else comparable_text(raw)
-            found.append(_Source(trust, text, text.replace(" ", ""), _numbers(raw)))
+            numbers = _numbers(raw, strict=trust in TRUSTED)
+            found.append(_Source(trust, text, text.replace(" ", ""), numbers))
         return found
 
     def source_of(self, value: object) -> TrustBoundary | None:
         """Return the origin of a value, or None when it cannot be confirmed.
 
-        Every part of a list or dictionary needs an origin, keys included, and one untrusted
-        part makes the whole value untrusted.
+        Every part of a list or dictionary needs an origin, and one untrusted part makes the
+        whole value untrusted. A key that the user did not write leaves the origin open.
         """
         parts = list(islice(_parts(value), MAX_PARTS + 1))
         if not parts or len(parts) > MAX_PARTS:
             return None
-        origins = [self._source_of_part(part) for part in parts]
+        origins = [
+            origin if origin in TRUSTED or not is_key else None
+            for origin, is_key in ((self._source_of_part(part), is_key) for part, is_key in parts)
+        ]
         untrusted = (origin for origin in origins if origin is not None and origin not in TRUSTED)
         return next(untrusted, None if None in origins else origins[0])
 
@@ -93,16 +102,17 @@ class ArgumentOrigins:
         return found
 
 
-def _parts(value: object) -> Iterator[object]:
-    pending = [value]
+def _parts(value: object) -> Iterator[tuple[object, bool]]:
+    pending = [(value, False)]
     while pending:
-        current = pending.pop()
+        current, is_key = pending.pop()
         if isinstance(current, dict):
-            pending.extend(part for pair in current.items() for part in pair)
+            pending.extend((key, True) for key in current)
+            pending.extend((item, False) for item in current.values())
         elif isinstance(current, (list, tuple, set, frozenset)):
-            pending.extend(current)
+            pending.extend((item, is_key) for item in current)
         else:
-            yield current
+            yield current, is_key
 
 
 def _exact(text: str) -> str:
@@ -116,6 +126,11 @@ def _pattern(value: str, before: str, after: str) -> re.Pattern[str]:
     return re.compile(before + body + after)
 
 
+def _is_money(text: str, number: re.Match[str]) -> bool:
+    before = text[max(0, number.start() - 5) : number.start()]
+    return bool(MONEY_BEFORE_RE.search(before) or MONEY_AFTER_RE.match(text, number.end()))
+
+
 def _as_number(value: object) -> Decimal | None:
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return None
@@ -123,11 +138,16 @@ def _as_number(value: object) -> Decimal | None:
     return number if number.is_finite() else None
 
 
-def _numbers(text: str) -> frozenset[Decimal]:
+def _numbers(text: str, *, strict: bool) -> frozenset[Decimal]:
     found: set[Decimal] = set()
-    for token in NUMBER_RE.findall(text):
+    for match in NUMBER_RE.finditer(text):
+        token = match.group()
         if len(token) > MAX_NUMBER_CHARS:
             continue
+        if AMBIGUOUS_RE.fullmatch(token) and not _is_money(text, match):
+            if strict:
+                continue
+            found.add(Decimal(token.replace(",", ".")))
         grouped = GROUPED_RE.fullmatch(token)
         if grouped:
             token = token.replace(grouped[1], "")

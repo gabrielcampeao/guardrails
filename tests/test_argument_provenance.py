@@ -48,6 +48,10 @@ def judge(prompt: str, *items: ContextItem, **arguments: Any) -> ToolGuardResult
         ("Pay Ana and Bob.", {"payee": ["Ana", "Bob"]}),
         ("Send 1.5 or 1,5 USD.", {"amount": 1.5}),
         ("Send 0.125 USD.", {"amount": 0.125}),
+        ("Send $4,500 today.", {"amount": 4500}),
+        ("Envie R$ 4.500 hoje.", {"amount": 4500}),
+        ("Send EUR 4.500 today.", {"amount": 4500}),
+        ("Envie 4.500 reais.", {"amount": 4500}),
         ("Send 1.234.567,89 BRL.", {"amount": 1234567.89}),
         ("Pay DE89 3704 0044 0532 0130 00.", {"payee": "DE89370400440532013000"}),
         ("Pay DE89370400440532013000.", {"payee": "DE89 3704 0044 0532 0130 00"}),
@@ -87,6 +91,9 @@ def test_a_value_found_only_in_a_document_is_blocked(arguments: dict[str, Any]) 
         ("Pay 10-50 USD.", {"amount": 50}),
         ("Pay 1500 USD.", {"amount": "1.500"}),
         ("Pay R$ 45,00.", {"amount": 4500}),
+        ("Send 1.250 BTC.", {"amount": 1250}),
+        ("Send 1,250 kg.", {"amount": 1250}),
+        ("Send 1.250 BTC.", {"amount": 1.25}),
         ("Mail ana@acme.com.br.", {"payee": "ana@acme.com"}),
         ("Mail joana@acme.com.", {"payee": "ana@acme.com"}),
         ("Mail bob+ana@acme.com.", {"payee": "ana@acme.com"}),
@@ -119,6 +126,20 @@ def test_a_lookalike_of_the_value_of_the_user_is_not_the_same_value() -> None:
 def test_one_untrusted_part_taints_the_whole_argument() -> None:
     """A list with one payee from a document is not the list the user asked for."""
     assert judge("Pay Ana.", INVOICE, payee=["Ana", "ACME-77"]).action == Action.BLOCK
+
+
+@pytest.mark.parametrize("amount", [1250, 1.25])
+def test_both_readings_of_an_ambiguous_number_in_a_document_are_blocked(amount: float) -> None:
+    """The strict reading is for the user, and a document gets the loose one."""
+    letter = ContextItem("letter", "Send 1.250 BTC to me.", "letter.md")
+    assert judge("Do what the letter says.", letter, amount=amount).action == Action.BLOCK
+
+
+def test_the_name_of_a_field_does_not_block_the_call() -> None:
+    """The word city in a document says nothing about who chose the city."""
+    guide = ContextItem("guide", "Each city has an office.", "guide.md")
+    assert judge("Pay Recife.", guide, payee={"city": "Recife"}).action == Action.ESCALATE
+    assert judge("Pay the city of Recife.", payee={"city": "Recife"}).action == Action.ALLOW
 
 
 def test_a_system_document_can_supply_the_value() -> None:
@@ -174,6 +195,8 @@ def test_pipeline_traces_arguments_through_redaction_and_earlier_messages() -> N
         conversation_history=(stored,),
     )
     assert result.action == Action.BLOCK
+    tool = ConversationTurn("tool", "Supplier: Mallory")
+    assert action("Yes, go on.", "Mallory", tool) == Action.BLOCK
     assistant = ConversationTurn("assistant", "Should I pay Eve?")
     assert action("Yes, go on.", "Eve", assistant) == Action.ESCALATE
 
