@@ -4,6 +4,18 @@ Notable changes to `guardrails` follow [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [2.0.0] 2026 12 22
+
+This version fixes ways around the filters, and three of the fixes can stop something that used to pass.
+
+### Before you upgrade
+
+1. **You call `ToolGuard.evaluate` yourself and use `forbid_untrusted_args`.** Pass `user_texts` and `context_items`, or declare the source of each argument. Without them those calls now go to a person. `GuardrailPipeline` needs no change.
+2. **You set `system_prompt_fingerprints`.** Phrases with fewer than 16 characters are now enforced, so check that none is common in normal replies. A phrase with fewer than 6 visible characters raises `ValueError`.
+3. **You read `sanitized_text` or `formatted_context`.** Lookalike letters stay as they were written. Only the search for attacks folds them.
+
+To see what the input filter would stop before it stops anything, start with `InputGuard(block_on="nothing")` and read the result with `guardrails report`.
+
 ### Added
 
 * `InputGuard(block_on=...)` chooses which signals stop a request: `"all"` (the default), `"rules"`, where the statistical classifier only observes, or `"nothing"`. An observed request goes on, still redacted, and its trace has `would_block`. `guardrails serve --block-on` does the same.

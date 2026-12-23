@@ -3,7 +3,7 @@
   <h1>Guardrails</h1>
   <p><strong>Checks what goes into a language model, what comes out, and which tools it may call.<br/>Plain Python, nothing else to install.</strong></p>
   <p>
-    <a href="pyproject.toml"><img src="https://img.shields.io/badge/release-v1.1.0-0969da?style=flat" alt="Release v1.1.0" /></a>
+    <a href="pyproject.toml"><img src="https://img.shields.io/badge/release-v2.0.0-0969da?style=flat" alt="Release v2.0.0" /></a>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%20to%203.13-0969da?style=flat" alt="Python 3.10 to 3.13" /></a>
     <a href="pyproject.toml"><img src="https://img.shields.io/badge/runtime%20dependencies-0-2da44e?style=flat" alt="Zero runtime dependencies" /></a>
     <a href="docs/threat_taxonomy_and_compliance.md"><img src="https://img.shields.io/badge/standards-OWASP%202025%20%C2%B7%20NIST%20AI%20600%20%C2%B7%20EU%20AI%20Act-1f2328?style=flat" alt="Compliance standards" /></a>
@@ -275,7 +275,7 @@ Add `--block-on rules` to let the classifier observe without blocking.
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
 | `/` | `GET` | Page to try prompts and read the findings |
-| `/healthz` | `GET` | Health check that returns `{"status": "ok", "version": "1.1.0"}` |
+| `/healthz` | `GET` | Health check that returns `{"status": "ok", "version": "2.0.0"}` |
 | `/v1/guard` | `POST` | Checks `prompt`, `context_items`, `proposed_tools` and `draft_output`, and returns the decision, the findings and the time of each step |
 
 ## Learn more
