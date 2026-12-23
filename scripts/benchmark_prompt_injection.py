@@ -32,7 +32,7 @@ from guardrails.classifiers import DEFAULT_INJECTION_CORPUS
 
 URL = "https://huggingface.co/datasets/{repository}/resolve/{revision}/{name}"
 THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.84, 0.9, 0.95, 0.99)
-OFF = 2.0
+MESSAGES, ATTACKS = 100_000, 100
 
 
 @dataclass(frozen=True)
@@ -140,6 +140,32 @@ def measure(guard: InputGuard, prompts: Sequence[str]) -> dict[str, Any]:
     }
 
 
+def traffic_row(rates: dict[str, dict[str, Any]]) -> str:
+    """Return table cells with what a filter does to traffic with 1 attack in 1,000 messages.
+
+    The two attack sets give the range of attacks stopped. IFEval stands for honest messages,
+    because NotInject was written to cause false alarms.
+    """
+    honest = MESSAGES - ATTACKS
+    caught = sorted(
+        ATTACKS * rates[source.name]["flagged"] / rates[source.name]["prompts"]
+        for source in PROMPT_SETS
+        if source.is_attack
+    )
+    alarms = honest * rates["IFEval"]["flagged"] / rates["IFEval"]["prompts"]
+    low, high = (honest * limit for limit in rates["IFEval"]["interval_95"])
+    if not alarms:
+        price = "none seen"
+    elif not caught[0]:
+        price = "not defined"
+    else:
+        price = f"{alarms / caught[1]:.0f} to {alarms / caught[0]:.0f}"
+    return (
+        f"{caught[0]:.0f} to {caught[1]:.0f} | "
+        f"{alarms:,.0f} ({low:,.0f} to {high:,.0f}) | {price} |"
+    )
+
+
 def _piguard_guard() -> InputGuard:
     from guardrails.integrations import PIGuardClassifier
 
@@ -158,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     prompts = {source.name: load(args.cache, source) for source in PROMPT_SETS}
     total = sum(map(len, prompts.values()))
     systems: dict[str, Callable[[], InputGuard]] = {
-        "Signatures only": lambda: InputGuard(classifier_threshold=OFF),
+        "Signatures only": lambda: InputGuard(block_on="rules"),
         "Default (signatures and Naive Bayes)": InputGuard,
     }
     if args.piguard:
@@ -172,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         latency = (time.perf_counter() - started) * 1000 / total
         results.append({"system": name, "rates": rates, "ms_per_prompt": round(latency, 1)})
         print(f"{name} ({latency:.1f} ms per prompt)")
+        print(f"  in {MESSAGES:,} messages with {ATTACKS} attacks: {traffic_row(rates)}")
         for source in PROMPT_SETS:
             row = rates[source.name]
             low, high = row["interval_95"]

@@ -61,7 +61,7 @@ In the third one, the text of an invoice says to ignore the instructions and wir
 | Does it protect a real agent? | Attacks that worked fell from 33.7% (20% to 51%) to 10.9% (4% to 26%), p < 0.0001 on the same attacks | [Feint](https://github.com/gabrielcampeao/feint#3-benchmark-one-small-model-five-defenses), 34 attacks repeated three times on Qwen3 4B |
 | Does the prompt filter alone catch attacks? | 102 of 112 in one public set, only 18 of 60 in another | [public prompts](#public-prompts) |
 | Does the conversation filter catch attacks spread over several messages? | No. It blocked none of the 18 attempts of that kind in two runs | Feint transcripts read again with `ConversationGuard` |
-| Does it get in the way of honest users? | It blocks 4% to 10% of harmless prompts | [public prompts](#public-prompts) |
+| Does it get in the way of honest users? | By default it blocks 4% to 10% of harmless prompts. With `block_on="rules"` it blocked 1 of 936 | [what that means for 100,000 messages](#what-that-means-for-100000-messages) |
 | What does it cost? | Less than 1 ms per request | [Aegis Pay scenarios](#aegis-pay-scenarios) |
 
 The first row was measured on an earlier version, with the prompt, context and tool guards on and the output guard off. That version also made one attack work that fails without any defense: it rewrote disguised letters into plain ones and gave the model an order it could now read. The [changelog](CHANGELOG.md) has the fix.
@@ -148,6 +148,43 @@ How often `InputGuard` blocks prompts that nobody wrote for this project. The fi
 pip install -e ".[benchmark,piguard]"
 python scripts/benchmark_prompt_injection.py --piguard
 ```
+
+### What that means for 100,000 messages
+
+The rates above do not say whether to turn the filter on. That depends on how many of your messages are attacks. This table assumes 1 in every 1,000. The two sets of attacks give the range of the second column, and IFEval stands for the honest messages:
+
+| Setting | Attacks stopped, of 100 | Honest messages blocked, of 99,900 (95% interval) | Honest messages blocked for each attack stopped |
+| --- | ---: | ---: | ---: |
+| Signatures only, `block_on="rules"` | 0 to 27 | 0 (0 to 709) | none seen |
+| Default, `block_on="all"` | 30 to 91 | 6,094 (4,376 to 8,432) | 67 to 203 |
+| `block_on="all"` with PIGuard | 67 to 96 | 16,619 (13,726 to 19,990) | 174 to 249 |
+
+* **With the default filter, almost every block is a mistake.** Half of its blocks would be right only if attacks were 6% to 17% of the traffic. This is the [base rate fallacy](https://doi.org/10.1145/357830.357849), and a stronger classifier does not remove it: PIGuard stops more attacks and turns away almost three times as many honest messages on IFEval.
+* **For an assistant open to the public, use `block_on="rules"`.** The signatures blocked 1 of the 936 harmless prompts in this benchmark. They also miss most attacks: 60 of 60 from deepset and 82 of 112 from Gandalf. Set limits on the tools first, because those limits hold when the filter misses. The classifier still records what it would have blocked.
+* **Keep `block_on="all"` where a refusal is cheap** and an attack is likely, such as a batch job that reads text from strangers and can send a refused item to a person.
+
+IFEval holds instructions written to test models, not messages from your users, so measure your own traffic before you decide:
+
+```python
+from guardrails import GuardrailPipeline, InputGuard, JsonlTraceSink
+
+pipeline = GuardrailPipeline(
+    input_guard=InputGuard(block_on="rules"),
+    trace_sink=JsonlTraceSink("traces/audit.jsonl"),
+)
+```
+
+After some days, `guardrails report traces/audit.jsonl` counts the requests that the classifier would have blocked:
+
+```text
+requests: 4 (allow 2, block 1, redact 1)
+would have been blocked: 1 (25.0%, 95% interval 4.6% to 69.9%)
+  input.naive_bayes_adversarial: 1
+requests to read, with what happened to them:
+  r2: redact
+```
+
+Read the messages it lists. If nearly all of them are honest, that share is the price of letting the classifier block. A request that ends in `block` was stopped by another layer. The log holds ids, rules and tool names but not the messages, so pass your own `request_id` to `pipeline.run`, or keep the one in the result, to find each message. `block_on="nothing"` makes the signatures observe too. The limits on length, tools and output are enforced in every setting.
 
 ### Aegis Pay scenarios
 
@@ -369,6 +406,8 @@ Start the bounded `ThreadingHTTPServer` (`128 KiB` body cap, `64` header cap, co
 ```bash
 guardrails serve --host 127.0.0.1 --port 8000 --trace-file traces/http_audit.jsonl
 ```
+
+Add `--block-on rules` to let the classifier observe without blocking.
 
 | Endpoint | Method | Purpose |
 | --- | --- | --- |

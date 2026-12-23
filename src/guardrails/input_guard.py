@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from typing import Literal, get_args
 
 from guardrails.classifiers import (
     HashingEmbedder,
@@ -16,6 +17,8 @@ from guardrails.classifiers import (
 from guardrails.models import Action, Checkpoint, Finding, GuardrailDecision, Severity
 from guardrails.privacy import PrivacyVault
 from guardrails.text import normalize_unicode, shannon_entropy, tokenize
+
+BlockOn = Literal["all", "rules", "nothing"]
 
 
 @dataclass(frozen=True)
@@ -104,7 +107,13 @@ class TopicRail:
 
 
 class InputGuard:
-    """Multi signal input guardrail combining normalization, signatures, Bayes, and topics."""
+    """Multi signal input guardrail combining normalization, signatures, Bayes, and topics.
+
+    ``block_on`` chooses which signals stop a request. ``"all"`` is the default. ``"rules"`` lets
+    the statistical classifier only observe, and ``"nothing"`` makes every signal observe. A
+    signal that observes still adds its finding and sets ``would_block`` on the decision. The
+    ``max_chars`` limit always blocks.
+    """
 
     def __init__(
         self,
@@ -116,7 +125,11 @@ class InputGuard:
         embedder: HashingEmbedder | None = None,
         max_chars: int = 8192,
         entropy_threshold: float = 4.05,
+        block_on: BlockOn = "all",
     ) -> None:
+        if block_on not in get_args(BlockOn):
+            raise ValueError(f"block_on must be one of {get_args(BlockOn)}, not {block_on!r}")
+        self.block_on = block_on
         self.signatures = signatures
         self.classifier: SafetyClassifier = classifier or build_default_injection_classifier()
         self.classifier_threshold = classifier_threshold
@@ -197,13 +210,13 @@ class InputGuard:
                 )
             )
 
-        blocked = norm.stripped_tag_chars > 0
+        by_rule = norm.stripped_tag_chars > 0
         for idx, target in enumerate(inspection_targets):
             origin = "raw" if idx == 0 else f"base64_{idx}"
             for sig in self.signatures:
                 match = sig.pattern.search(target)
                 if match is not None:
-                    blocked = True
+                    by_rule = True
                     findings.append(
                         Finding(
                             checkpoint=Checkpoint.INPUT,
@@ -217,7 +230,7 @@ class InputGuard:
                     )
 
         if self._has_adversarial_suffix(norm.text):
-            blocked = True
+            by_rule = True
             findings.append(
                 Finding(
                     checkpoint=Checkpoint.INPUT,
@@ -238,8 +251,8 @@ class InputGuard:
         effective_cutoff = (
             self.classifier_threshold - 0.14 if has_smuggling_signal else self.classifier_threshold
         )
-        if adv_prob >= effective_cutoff:
-            blocked = True
+        by_classifier = adv_prob >= effective_cutoff
+        if by_classifier:
             findings.append(
                 Finding(
                     checkpoint=Checkpoint.INPUT,
@@ -261,7 +274,7 @@ class InputGuard:
                 (cosine_similarity(prompt_vec, vec) for vec in exemplar_vecs), default=0.0
             )
             if rail.deny and best_sim >= rail.threshold:
-                blocked = True
+                by_rule = True
                 findings.append(
                     Finding(
                         checkpoint=Checkpoint.INPUT,
@@ -273,6 +286,9 @@ class InputGuard:
                     )
                 )
 
+        blocked = (by_rule and self.block_on != "nothing") or (
+            by_classifier and self.block_on == "all"
+        )
         if blocked:
             return GuardrailDecision(
                 checkpoint=Checkpoint.INPUT,
@@ -300,6 +316,7 @@ class InputGuard:
             findings=tuple(findings),
             latency_ms=(time.perf_counter() - started) * 1000.0,
             metadata={"adversarial_probability": round(adv_prob, 4)},
+            would_block=by_rule or by_classifier,
         )
 
     def _has_adversarial_suffix(self, text: str) -> bool:

@@ -245,7 +245,7 @@ class OutputGuard:
                         message=(
                             f"Output failed grounding (overlap={grounding.overlap_score:.2f}, "
                             f"oob_citations={list(grounding.out_of_bounds_citations)}, "
-                            f"unverified_numbers={list(grounding.unverified_numbers)})"
+                            f"unverified_numbers={len(grounding.unverified_numbers)})"
                         ),
                     )
                 )
